@@ -1,0 +1,146 @@
+:root {
+  --bg: #0f1216;
+  --panel: #161b21;
+  --panel-2: #1d232b;
+  --line: #2a323c;
+  --text: #e6ebf0;
+  --muted: #8b96a3;
+  --me: #4da3ff;
+  --warn: #ff6b5b;
+  --ok: #3ddc84;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  flex-wrap: wrap;
+}
+
+h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
+h2 { font-size: 15px; margin: 0; }
+.dashboard-nav { display: flex; gap: 4px; }
+.dashboard-nav a { padding: 5px 9px; color: var(--muted); text-decoration: none; border-radius: 5px; }
+.dashboard-nav a[aria-current="page"] { color: var(--text); background: var(--panel-2); }
+#journal-page[hidden], #heatmap-page[hidden] { display: none; }
+
+.combat-journal {
+  flex: 0 0 auto;
+  padding: 20px clamp(12px, 3vw, 34px) 40px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.combat-journal h2 { font-size: 20px; }
+.combat-journal h3, .combat-journal h4 { margin: 0 0 9px; }
+.journal-heading {
+  justify-content: space-between;
+  padding: 0 0 10px;
+  border: 0;
+  background: none;
+}
+.journal-heading h3 { margin: 0; }
+.combat-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 12px; }
+.opponent-panels { margin-top: 12px; align-items: start; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+@media (max-width: 980px) {
+  .opponent-panels { grid-template-columns: minmax(0, 1fr); }
+}
+.journal-optional > section { margin-top: 12px; }
+.combat-panels section, .kill-map, .rank-legend {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  min-width: 0;
+}
+.combat-panels section > div { max-height: 336px; overflow: auto; }
+.combat-panels #combat-opponents-panel { max-height: none; overflow: visible; }
+#combat-opponents { max-height: 336px; overflow: auto; }
+#combat-opponents td { white-space: nowrap; }
+#combat-opponents th { position: sticky; top: 0; background: var(--panel); }
+#combat-detail { grid-column: 1 / -1; }
+.combat-direction[data-direction="self"] { color: var(--me); }
+.combat-journal table { width: 100%; border-collapse: collapse; }
+.combat-journal th, .combat-journal td { text-align: left; padding: 6px 7px; border-bottom: 1px solid var(--line); }
+.combat-journal th { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.combat-journal td { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.combat-journal button, .combat-journal input, .combat-journal select {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 7px;
+  color: var(--text);
+  background: var(--panel-2);
+  font: inherit;
+}
+.combat-journal button { cursor: pointer; text-align: left; }
+.combat-journal button:hover { border-color: var(--me); }
+.combat-journal a { color: var(--me); }
+.rp-history th:not(:first-child), .rp-history td:not(:first-child) { text-align: right; }
+.rp-history tbody tr:nth-child(odd) { background: var(--panel-2); }
+.rp-history td { white-space: nowrap; }
+.defense-trend { margin-inline-start: .35em; font-size: .85em; font-weight: 700; }
+.rp-history button { background: transparent; }
+.rp-history button[aria-current="date"] { border-color: var(--me); color: var(--me); }
+.rp-amount { font-weight: 650; }
+.rp-amount[data-trend="gain"] { color: var(--ok); }
+.rp-amount[data-trend="loss"] { color: var(--warn); }
+.rp-amount[data-trend="flat"], .rp-record { color: var(--muted); }
+.opponent-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.opponent-filters input { flex: 1; min-width: 120px; }
+.kill-map, .rank-legend { margin-top: 12px; }
+.profile-lookup { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+#combat-detail details { padding: 9px 0; border-bottom: 1px solid var(--line); }
+#combat-detail details p { margin: 5px 0 0; color: var(--muted); }
+#combat-detail h4 { margin-top: 14px; }
+.combat-damage-totals { max-width: 400px; margin: 12px 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; }
+.combat-damage-totals th, .combat-damage-totals td { padding: 8px 12px; }
+.combat-damage-totals thead { background: var(--panel-2); }
+.combat-damage-totals tr:last-child td { border-bottom: 0; }
+.combat-damage-totals :is(th, td):last-child { text-align: right; }
+.combat-damage-totals td:last-child { font-size: 1.1rem; font-weight: 700; }
+.combat-damage-totals tr:has([data-direction="outgoing"]) td:last-child { color: var(--me); }
+.combat-damage-totals tr:has([data-direction="incoming"]) td:last-child { color: var(--warn); }
+.combat-damage-label { display: inline-flex; align-items: center; gap: 8px; }
+.combat-damage-label .combat-direction {
+  display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 5px;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}
+.combat-timeline { max-height: 360px; overflow: auto; margin-top: 10px; }
+.combat-direction { display: inline-block; min-width: 1.4em; text-align: center; font-size: 1.15em; font-weight: 700; }
+.combat-direction[data-direction="outgoing"] { color: var(--me); }
+.combat-direction[data-direction="incoming"] { color: var(--warn); }
+.combat-skill { display: inline-flex; align-items: center; gap: 6px; }
+.combat-skill-icon {
+  position: relative; display: grid; place-items: center; flex: 0 0 24px;
+  width: 24px; height: 24px; border-radius: 4px; background: var(--panel-2); color: var(--muted);
+}
+.combat-skill-icon img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.combat-skill-summary { margin-top: 8px; }
+.combat-skill-summary > div { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }
+#kill-map { display: block; max-width: 850px; height: auto; max-height: 72vh; aspect-ratio: 1853 / 1531; min-height: 0; cursor: crosshair; }
+.combat-journal summary { cursor: pointer; }
+
+#kill-map {
+  width: 100%;
+  background: radial-gradient(circle at 50% 50%, #141a20 0%, #0c0f13 75%);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.empty { color: var(--muted); padding: 0 14px; font-size: 13px; }

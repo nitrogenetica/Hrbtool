@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Hrbtool.Cli/Hrbtool.Cli.csproj" />
+    <Project Path="src/Hrbtool.Core/Hrbtool.Core.csproj" />
+  </Folder>
+</Solution>

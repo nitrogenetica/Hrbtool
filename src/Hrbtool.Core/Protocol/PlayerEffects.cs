@@ -1,0 +1,104 @@
+namespace Hrbtool.Core.Protocol;
+
+internal enum PlayerEffectKind { Transform, Hide, Salvation }
+
+internal static class PlayerEffects
+// Wire layouts adapted from A2Tools/Daevalog abnormal.rs (GPL-3.0), commit 537452fbac9fc1db1e46e0b06d42015594fa9f25
+{
+    private const long Earliest = 1_704_067_200_000;
+    private const long Never = 4_102_412_400_000;
+
+    private static PlayerEffectKind? Kind(uint id) => id switch
+    {
+        45001001 or 45002001 or 45003001 or 45003501 or 45004001 or 45005001 or
+        45006001 or 45006501 or 45009001 or 45501001 or 50101 or 50201 or 50301 or 9000100 => PlayerEffectKind.Transform,
+        131800201 or 141900201 => PlayerEffectKind.Hide,
+        172700001 => PlayerEffectKind.Salvation,
+        _ => null,
+    };
+
+    private static bool Entry(ReadOnlySpan<byte> body, ref int at, bool listed,
+        out uint instance, out uint effect, out long end)
+    {
+        instance = effect = 0;
+        end = 0;
+        if (!Wire.TryU8(body, ref at, out var flags) ||
+            (listed && flags is not (0x10 or 0x11 or 0x13)) ||
+            !Wire.TryVarint(body, ref at, out instance) || at + 20 > body.Length)
+            return false;
+        effect = Wire.U32(body, at);
+        var length = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body[(at + 4)..]);
+        end = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body[(at + 12)..]);
+        at += 20;
+        if (effect is 0 or > 1_000_000_000 ||
+            !(length == -1 && end == Never ||
+              length is >= 0 and <= 34_560_000_000 && end is >= Earliest and < Never && end - length >= Earliest))
+            return false;
+        if ((!listed || (flags & 1) != 0) && !Wire.TryVarint(body, ref at, out _)) return false;
+        at += (flags & 2) != 0 ? 5 : 1;
+        return at <= body.Length;
+    }
+
+    public static void Apply(ushort opcode, ReadOnlySpan<byte> body, int at, Dictionary<uint, (PlayerEffectKind Kind, long End)> active)
+    {
+        if (opcode == 0x2C38)
+        {
+            if (!Wire.TryU8(body, ref at, out var count)) return;
+            var removed = new List<uint>();
+            for (var n = 0; n < count; n++)
+            {
+                if (!Wire.TryU8(body, ref at, out var kind) ||
+                    !Wire.TryVarint(body, ref at, out var instance) ||
+                    !Wire.TryU8(body, ref at, out _)) return;
+                if ((kind & 7) == 7)
+                {
+                    if (!Wire.TryVarint(body, ref at, out _) || at + 8 > body.Length) return;
+                    at += 8;
+                }
+                removed.Add(instance);
+            }
+            if (at == body.Length)
+                foreach (var instance in removed) active.Remove(instance);
+            return;
+        }
+        if (opcode == 0x2A38 && (!Wire.TryU8(body, ref at, out var countAdded) || countAdded != 1)) return;
+        if (Entry(body, ref at, false, out var key, out var effect, out var end) && body.Length - at == 13)
+        {
+            if (Kind(effect) is { } kind) active[key] = (kind, end);
+            else active.Remove(key);
+        }
+    }
+
+    public static void ReadSpawn(ReadOnlySpan<byte> body, int start, Dictionary<uint, (PlayerEffectKind Kind, long End)> active)
+    {
+        for (var offset = start; offset + 24 < body.Length; offset++)
+        {
+            int count = body[offset];
+            if (count == 0 || body[offset + 1] is not (0x10 or 0x11 or 0x13)) continue;
+            var paths = new List<(int At, Dictionary<uint, (PlayerEffectKind Kind, long End)> Effects)> { (offset + 1, new()) };
+            for (var entry = 0; entry < count && paths.Count is > 0 and <= 4; entry++)
+            {
+                var next = new List<(int, Dictionary<uint, (PlayerEffectKind Kind, long End)>)>();
+                foreach (var path in paths)
+                {
+                    var at = path.At;
+                    if (!Entry(body, ref at, true, out var key, out var effect, out var end)) continue;
+                    for (var tail = 12; tail <= 13; tail++)
+                    {
+                        var after = at + tail;
+                        if (after >= body.Length ||
+                            (entry + 1 == count ? body[after] != 0x0F : body[after] is not (0x10 or 0x11 or 0x13)))
+                            continue;
+                        var effects = new Dictionary<uint, (PlayerEffectKind Kind, long End)>(path.Effects);
+                        if (Kind(effect) is { } kind) effects[key] = (kind, end);
+                        next.Add((after, effects));
+                    }
+                }
+                paths = next;
+            }
+            if (paths.Count != 1 || paths[0].Effects.Count == 0) continue;
+            foreach (var (key, effect) in paths[0].Effects) active[key] = effect;
+            return;
+        }
+    }
+}

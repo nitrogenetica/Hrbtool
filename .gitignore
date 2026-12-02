@@ -1,0 +1,15 @@
+/aion2-macros/
+/captures/
+/data/
+/dist/
+**/bin/
+**/obj/
+/.vs/
+*.user
+*.suo
+*.pcap
+*.pcapng
+*.log
+*.db
+*.db-shm
+*.db-wal

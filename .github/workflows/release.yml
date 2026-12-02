@@ -1,0 +1,59 @@
+name: Windows release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and verify Windows release
+        shell: pwsh
+        run: |
+          $project = 'src/Hrbtool.Cli/Hrbtool.Cli.csproj'
+          [xml]$settings = Get-Content -Raw $project
+          $version = $settings.Project.PropertyGroup.Version
+          if ($env:GITHUB_REF_NAME -cne "v$version") {
+            throw "Release tag $env:GITHUB_REF_NAME must match v$version."
+          }
+
+          dotnet publish $project -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:HrbtoolWindowsApp=true -o dist/staging
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Move-Item dist/staging/Hrbtool.exe dist/Hrbtool.exe
+          $process = Start-Process -FilePath (Resolve-Path dist/Hrbtool.exe) -ArgumentList '--version' `
+            -WindowStyle Hidden -RedirectStandardOutput dist/version.txt -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or (Get-Content -Raw dist/version.txt).Trim() -ne $version) {
+            throw 'The packaged executable reported the wrong version.'
+          }
+
+          Compress-Archive -LiteralPath dist/Hrbtool.exe -DestinationPath dist/Hrbtool.zip
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/Hrbtool.zip))
+          try {
+            $stream = $archive.GetEntry('Hrbtool.exe').Open()
+            try { $zipHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
+            finally { $stream.Dispose() }
+          } finally { $archive.Dispose() }
+          if ($zipHash -ne (Get-FileHash dist/Hrbtool.exe).Hash) { throw 'ZIP content mismatch.' }
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create $env:GITHUB_REF_NAME dist/Hrbtool.exe dist/Hrbtool.zip `
+            --verify-tag --title "Hrbtool $env:GITHUB_REF_NAME" --generate-notes --latest
+          exit $LASTEXITCODE

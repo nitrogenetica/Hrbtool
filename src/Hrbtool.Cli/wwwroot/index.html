@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hrbtool — PvP Journal</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Hrbtool</h1>
+    <nav class="dashboard-nav" aria-label="PvP journal views">
+      <a id="journal-nav" href="#journal" aria-current="page">PvP Journal</a>
+      <a id="heatmap-nav" href="#heatmap">Heatmap</a>
+    </nav>
+  </header>
+  <section id="journal-page" class="combat-journal" aria-labelledby="journal-title">
+    <header class="journal-heading">
+      <h2 id="journal-title">PvP journal</h2>
+      <label>Day <input id="combat-date" type="date" lang="en-US"></label>
+      <button type="button" id="combat-hours-toggle" aria-expanded="false" aria-controls="combat-hours-panel">Hourly breakdown</button>
+      <button type="button" id="combat-opponent-stats-toggle" aria-expanded="false" aria-controls="combat-opponent-stats-panel">All-time opponents</button>
+    </header>
+    <p id="combat-status" class="empty" role="status"></p>
+    <div class="combat-panels">
+      <section>
+        <h3>Daily history</h3>
+        <p class="empty">Resist rates are based on incoming uses of skills you have resisted at least once in your journal. Block, Parry and Miss rates use all recorded incoming PvP attacks. Immune and Evade are unavailable.</p>
+        <div id="combat-days" class="rp-history"></div>
+      </section>
+    </div>
+    <div class="combat-panels journal-optional">
+      <section id="combat-hours-panel" hidden>
+        <h3>Hourly breakdown</h3>
+        <div id="combat-hours" class="rp-history"></div>
+      </section>
+      <section id="combat-opponent-stats-panel" hidden>
+        <h3>All-time opponent statistics</h3>
+        <div id="combat-opponent-stats"></div>
+      </section>
+    </div>
+    <div class="combat-panels opponent-panels">
+      <section>
+        <h3><button type="button" id="combat-opponents-toggle" aria-expanded="true" aria-controls="combat-opponents-panel">Opponents on selected day</button></h3>
+        <div id="combat-opponents-panel">
+          <div class="opponent-filters">
+            <input id="combat-player-filter" type="search" aria-label="Filter opponents by name" placeholder="Player name">
+            <select id="combat-server-filter" aria-label="Filter opponents by server"></select>
+          </div>
+          <div id="combat-opponents"></div>
+        </div>
+      </section>
+      <section>
+        <h3><button type="button" id="combat-healing-toggle" aria-expanded="false" aria-controls="combat-healing">Healing on selected day</button></h3>
+        <div id="combat-healing" hidden></div>
+      </section>
+      <section id="combat-detail" hidden aria-live="polite"></section>
+    </div>
+    <details class="rank-legend">
+      <summary>PvP rank legend</summary>
+      <p class="empty">★ Officer or higher · 1–9 Soldier class · T Trainee · ? Unknown</p>
+      <p class="empty">* Hrbtool read a rank code. The displayed rank name has yet to be independently matched to the in-game rank for that code.</p>
+      <div id="rank-legend"></div>
+    </details>
+  </section>
+  <section id="heatmap-page" class="combat-journal" aria-labelledby="heatmap-title" hidden>
+    <div class="kill-map">
+      <header class="journal-heading">
+        <h2 id="heatmap-title">Lower Abyss kill heatmap</h2>
+        <a href="https://aion2data.com/map/chaotic-lower-reshanta?layer=monoliths" target="_blank" rel="noopener noreferrer">Open Lower Reshanta reference map</a>
+      </header>
+      <p class="empty">Map 20 · World coordinates in metres · Select a hotspot to view or copy its coordinates.</p>
+      <canvas id="kill-map" height="340" aria-label="Lower Abyss kill density by world coordinate"></canvas>
+      <p id="heatmap-attribution" class="empty">Map artwork © NCSOFT, provided by Aion2Data.</p>
+      <p id="heatmap-status" class="empty" role="status" hidden></p>
+      <p id="heatmap-selection" class="empty" aria-live="polite"></p>
+      <button id="heatmap-copy" type="button" hidden>Copy coordinates</button>
+    </div>
+  </section>
+  <script src="combat.js?v=2.0.24"></script>
+</body>
+</html>
