@@ -52,6 +52,10 @@ internal sealed class Updater : IDisposable
 
     public static Version Current { get; } = UpdateClient.Normalize(typeof(Updater).Assembly.GetName().Version ?? new Version(0, 0, 0));
 
+#pragma warning disable IL3000 // Bundled assemblies deliberately report an empty location.
+    public static bool IsBundled => typeof(Updater).Assembly.Location.Length == 0;
+#pragma warning restore IL3000
+
     /// <summary>A newer release, once a check found one.</summary>
     public ReleaseInfo? Available { get; private set; }
 

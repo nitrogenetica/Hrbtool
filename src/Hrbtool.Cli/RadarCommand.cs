@@ -521,13 +521,17 @@ internal static class RadarCommand
             return snapshot with { PossibleSpots = knownSpots };
         }
 
-        if (!a.Contains("--no-overlay"))
+        var showOverlay = !a.Contains("--no-overlay");
+        using var updater = showOverlay && replay is null && Updater.IsBundled && Environment.ProcessPath is { } exe
+            ? new Updater(settings, exe, stop.Set)
+            : null;
+        if (showOverlay)
         {
             var actions = new OverlayActions(() => TryOpen(url), stop.Set, PlayAlert, () => engine.North, SetNorth, () =>
             {
                 Directory.CreateDirectory(AppPaths.Captures);
                 TryOpen(AppPaths.Captures);
-            }, null, () => engine.Snapshot().FactionSetting, SetFaction, PlayCubeChime, PlayXformWarning,
+            }, updater, () => engine.Snapshot().FactionSetting, SetFaction, PlayCubeChime, PlayXformWarning,
                 PlayDefenseWarning, dir is null ? null : SetNetworkDebug,
                 () => session.Read(_ => networkDebug is not null));
             OverlayMapState ReadOverlayMap()
@@ -539,6 +543,7 @@ internal static class RadarCommand
             overlay = OverlayWindow.Start(ReadOverlay, ReadOverlayMap, settings, actions);
             engine.RankPointsEarned += overlay.ShowRankGain;
             overlay.ShowTray();
+            updater?.Start();
             if (Opt("--settings-png") is { } settingsPng) SettingsForm.SavePng(settingsPng, settings, actions);
             overlayKeys = new GlobalHotkeys(
                 GlobalHotkeys.Parse("ctrl+shift+F10=overlay on/off,ctrl+shift+F11=overlay settings,ctrl+shift+F12=overlay range"),
