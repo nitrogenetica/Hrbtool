@@ -500,12 +500,18 @@ internal sealed class SettingsForm : Form
         CancelButton = close;
 
         Controls.Add(shell);
+        ShowUpdates = () =>
+        {
+            SelectPage("App");
+            pageByGroup["App"].Page.AutoScrollPosition = Point.Empty;
+        };
         SelectPage("Overlay");
     }
 
     internal Action<bool> PlayerListVisibilityChanged { get; }
     internal Action<bool> RankPopupChanged { get; }
     internal Action<bool> TargetStatsChanged { get; }
+    internal Action ShowUpdates { get; }
 
     public static void SavePng(string path, RadarSettings settings, OverlayActions actions)
     {

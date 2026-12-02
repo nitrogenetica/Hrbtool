@@ -128,7 +128,8 @@ internal sealed class OverlayWindow : Form
                 if (OverlayRenderer.SettingsRect(RenderScale, PlayerListVisible, FooterRows).Contains(client) ||
                     OverlayRenderer.DashboardRect(RenderScale, PlayerListVisible, FooterRows).Contains(client) ||
                     OverlayRenderer.RankPopupRect(RenderScale).Contains(client) || OverlayRenderer.TargetStatsRect(RenderScale).Contains(client) || OverlayRenderer.OfficersRect(RenderScale).Contains(client) ||
-                    OverlayRenderer.PlayerListRect(RenderScale).Contains(client))
+                    OverlayRenderer.PlayerListRect(RenderScale).Contains(client) ||
+                    (UpdateAvailable && OverlayRenderer.UpdateRect(RenderScale).Contains(client)))
                 {
                     m.Result = 1; // HTCLIENT: toolbar buttons get the click
                     return;
@@ -151,6 +152,11 @@ internal sealed class OverlayWindow : Form
 
     protected override void OnMouseClick(MouseEventArgs e)
     {
+        if (e.Button == MouseButtons.Left && UpdateAvailable && OverlayRenderer.UpdateRect(RenderScale).Contains(e.Location))
+        {
+            OpenSettings(showUpdates: true);
+            return;
+        }
         if (e.Button == MouseButtons.Left && OverlayRenderer.SettingsRect(RenderScale, PlayerListVisible, FooterRows).Contains(e.Location)) OpenSettings();
         if (e.Button == MouseButtons.Left && OverlayRenderer.DashboardRect(RenderScale, PlayerListVisible, FooterRows).Contains(e.Location)) _actions.OpenWeb();
         if (e.Button == MouseButtons.Left && OverlayRenderer.RankPopupRect(RenderScale).Contains(e.Location))
@@ -224,7 +230,8 @@ internal sealed class OverlayWindow : Form
         using (var g = Graphics.FromImage(frame))
             OverlayRenderer.Render(g, size, _last, RenderScale, _settings.OverlayRangeM,
                 _settings.ShowEnemies, _settings.ShowOnlyOfficers, _settings.ShowRankPoints, _settings.ShowPlayerList,
-                _settings.ShowRankPointsToday, _settings.ShowCombatToday, _settings.ShowRankPointPopups, _settings.ShowEnemyStats);
+                _settings.ShowRankPointsToday, _settings.ShowCombatToday, _settings.ShowRankPointPopups, _settings.ShowEnemyStats,
+                UpdateAvailable);
         OverlayRenderer.ApplyOpacity(frame, RenderScale, Math.Clamp(_settings.OverlayOpacityPct, 40, 100),
             Math.Clamp(_settings.OverlayListOpacityPct ?? _settings.OverlayOpacityPct, 40, 100), PlayerListVisible);
         PresentLayeredFrame(Handle, frame);
@@ -250,16 +257,20 @@ internal sealed class OverlayWindow : Form
         }
     }
 
-    public void OpenSettings() => Ui(() =>
+    private bool UpdateAvailable => _actions.Updater?.Available is not null;
+
+    public void OpenSettings(bool showUpdates = false) => Ui(() =>
     {
         if (_settingsForm is { IsDisposed: false })
         {
+            if (showUpdates) _settingsForm.ShowUpdates();
             _settingsForm.Activate();
             return;
         }
         _settingsForm = new SettingsForm(_settings, _actions with { ResetCombatPopup = _combatPopup.ResetPosition },
             ApplySettings, ResetPosition, ConfirmUpdate, _heading, _arrow.ResetPosition, _cubeArrow.ResetPosition, _enemyStats.ResetPosition);
         _settingsForm.FormClosed += (_, _) => UpdateVisibility(); // the arrow stops being draggable at once
+        if (showUpdates) _settingsForm.ShowUpdates();
         _settingsForm.Show();
         UpdateVisibility();
     });
@@ -657,6 +668,14 @@ internal static class OverlayRenderer
 
     private static RectangleF RankPopupButton => new(2, 121, 68, 54);
     private static RectangleF TargetStatsButton => new(2, 181, 68, 54);
+    private static RectangleF UpdateButton => new(Side - 133, 27, 120, 22);
+
+    public static Rectangle UpdateRect(float scale)
+    {
+        var box = UpdateButton;
+        box.Offset(ToolbarWidth, 0);
+        return ScaleButton(box, scale);
+    }
 
     public static Rectangle RankPopupRect(float scale) => ScaleButton(RankPopupButton, scale);
     public static Rectangle TargetStatsRect(float scale) => ScaleButton(TargetStatsButton, scale);
@@ -713,7 +732,8 @@ internal static class OverlayRenderer
 
     public static void Render(Graphics g, Size size, RadarSnapshot? s, float scale, int rangeM,
         bool showEnemies = true, bool onlyOfficers = true, bool showRankPoints = true, bool showPlayerList = true,
-        bool showRankPointsToday = false, bool showCombatToday = false, bool showRankPopups = false, bool showTargetStats = false)
+        bool showRankPointsToday = false, bool showCombatToday = false, bool showRankPopups = false, bool showTargetStats = false,
+        bool updateAvailable = false)
     {
         var playerListVisible = showEnemies && showPlayerList;
         var footerRows = FooterRows(showRankPoints, showRankPointsToday, showCombatToday);
@@ -741,6 +761,15 @@ internal static class OverlayRenderer
         g.DrawLine(border, 10, Header - 1, Side - 10, Header - 1);
         DrawBrand(g, "PvP radar");
         Text(g, $"{rangeM} m", small, Palette.Text, Side - 13, 9, right: true);
+        if (updateAvailable)
+        {
+            var box = UpdateButton;
+            using var fill = new SolidBrush(Palette.Background);
+            using var outline = new Pen(Palette.Opening);
+            g.FillRectangle(fill, box);
+            g.DrawRectangle(outline, box.X, box.Y, box.Width, box.Height);
+            Text(g, "Update available", small, Palette.Opening, box.X + box.Width / 2, box.Y + 4, center: true);
+        }
         var top = RankPointsTop(playerListVisible);
         void FooterRow(string title, string value, Color color, Font? compact = null)
         {
