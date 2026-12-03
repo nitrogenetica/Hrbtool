@@ -179,7 +179,8 @@ internal sealed class ArrowWindow : Form
             else if (_kind == IndicatorKind.Enemy) ArrowRenderer.RenderEnemy(g, scale, _snapshot(), _positioning);
             else if (_positioning) ArrowRenderer.RenderPreview(g, scale);
             else if (_settings.ExperimentalEdgeMarkers) DrawEdgeMarker(g, size, _snapshot(), _heading.Current?.YawDeg);
-            else ArrowRenderer.RenderOfficers(g, scale, _snapshot(), _heading.Current?.YawDeg);
+            else ArrowRenderer.RenderOfficers(g, scale, _snapshot(), _heading.Current?.YawDeg,
+                _settings.SortOfficerArrowsByDistance);
         }
         var hbitmap = bitmap.GetHbitmap(Color.FromArgb(0));
         var dc = CreateCompatibleDC(IntPtr.Zero);
@@ -412,7 +413,8 @@ internal static class ArrowRenderer
             Outlined(g, status, detail, preview ? Palette.Muted : Palette.Warn, 10, 53, 230);
     }
 
-    public static void RenderOfficers(Graphics g, float scale, RadarSnapshot? snapshot, double? yaw)
+    public static void RenderOfficers(Graphics g, float scale, RadarSnapshot? snapshot, double? yaw,
+        bool sortByDistance)
     {
         g.Clear(Color.Transparent);
         g.ScaleTransform(scale, scale);
@@ -420,13 +422,16 @@ internal static class ArrowRenderer
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         if (snapshot is null) return;
 
-        var officers = snapshot.Players
+        var candidates = snapshot.Players
             .Where(p => p.IsEnemy == true && (p.IsXform || PvpRanks.IsOfficer(p.RankCode)) &&
-                OverlayRenderer.HasRecentPosition(p) && p.Bearing.HasValue)
-            .OrderByDescending(p => p.IsXform).ThenBy(p => p.RankCode ?? uint.MaxValue)
-            .ThenBy(p => p.DistanceM)
-            .Take(5)
-            .ToArray();
+                OverlayRenderer.HasRecentPosition(p) && p.Bearing.HasValue);
+        var ordered = sortByDistance
+            ? candidates.OrderBy(p => p.DistanceM ?? double.PositiveInfinity)
+                .ThenBy(p => p.RankCode ?? uint.MaxValue)
+            : candidates.OrderByDescending(p => p.IsXform)
+                .ThenBy(p => p.RankCode ?? uint.MaxValue)
+                .ThenBy(p => p.DistanceM);
+        var officers = ordered.Take(5).ToArray();
         if (officers.Length == 0) return;
         using var nameFont = new Font("Segoe UI", 9, FontStyle.Bold);
         using var detailFont = new Font("Segoe UI", 8, FontStyle.Bold);

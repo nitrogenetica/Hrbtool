@@ -17,6 +17,7 @@ internal sealed class RadarSettings
     /// <summary>Auto uses self identity; manual selection works when starting mid-session.</summary>
     public string OwnFaction { get; set; } = "Asmodian";
     public int ArrowVerticalOffset { get; set; } = 80;
+    public bool SortOfficerArrowsByDistance { get; set; }
     public bool ExperimentalEdgeMarkers { get; set; }
     public bool ShowEnemies { get; set; } = true;
     public bool ShowPlayerList { get; set; } = true;

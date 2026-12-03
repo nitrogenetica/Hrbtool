@@ -347,6 +347,16 @@ internal sealed class SettingsForm : Form
         Full(reset);
 
         Section("Overlay", "Direction arrow");
+        var officerSort = Combo(["Rank", "Distance (nearest first)"], settings.SortOfficerArrowsByDistance ? 1 : 0);
+        officerSort.Width = 180;
+        officerSort.AccessibleName = "Officer arrow sorting";
+        officerSort.SelectedIndexChanged += (_, _) =>
+        {
+            settings.SortOfficerArrowsByDistance = officerSort.SelectedIndex == 1;
+            Save();
+        };
+        Row("Officer arrow sorting", officerSort);
+
         var arrowHeight = new NumericUpDown
         {
             Minimum = -500, Maximum = 1000, Increment = 10, Width = 90,
