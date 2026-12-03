@@ -17,7 +17,7 @@ internal static class PlayerEffects
         131800201 or 141900201 => PlayerEffectKind.Hide,
         172700001 or 172700101 => PlayerEffectKind.Salvation,
         113800001 => PlayerEffectKind.Tenaciousness,
-        154100001 => PlayerEffectKind.Hibernation,
+        154100001 or 154100201 or 154100301 or 154100401 => PlayerEffectKind.Hibernation,
         130800001 => PlayerEffectKind.EvasionStance,
         184400001 => PlayerEffectKind.BarrierSpell,
         123200001 => PlayerEffectKind.NezekansShield,
