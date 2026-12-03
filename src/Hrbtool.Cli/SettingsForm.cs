@@ -220,6 +220,12 @@ internal sealed class SettingsForm : Form
         var testDefense = Btn("Test parry sound");
         testDefense.Click += (_, _) => actions.TestDefenseSound?.Invoke();
         Full(Flow(defenseSound, testDefense));
+        var immortalitySound = Check("Play immortality warning", settings.ImmortalitySoundEnabled);
+        immortalitySound.CheckedChanged += (_, _) => { settings.ImmortalitySoundEnabled = immortalitySound.Checked; Save(); };
+        var testImmortality = Btn("Test warning");
+        testImmortality.Click += (_, _) =>
+            CubeSound.Play(null, settings.SoundVolumePct, Hrbtool.Core.Audio.WavVolume.ImmortalityWarning);
+        Full(Flow(immortalitySound, testImmortality));
 
         void SoundFileRow(string label, string? current, Action<string?> set)
         {
@@ -240,6 +246,25 @@ internal sealed class SettingsForm : Form
         }
         SoundFileRow("Cube WAV", settings.CubeSoundFile, value => settings.CubeSoundFile = value);
         SoundFileRow("XForm WAV", settings.XformSoundFile, value => settings.XformSoundFile = value);
+
+        Section("Audio", "Fun mode");
+        var killstreak = Check("Play killstreak announcements", settings.KillstreakSoundsEnabled);
+        killstreak.CheckedChanged += (_, _) => { settings.KillstreakSoundsEnabled = killstreak.Checked; Save(); };
+        var testKillstreak = Btn("Test Double Kill");
+        testKillstreak.Click += (_, _) => KillstreakAnnouncer.Play("double-kill", settings.SoundVolumePct);
+        Full(Flow(killstreak, testKillstreak));
+        var announcerFolder = Btn("Open custom WAV folder");
+        announcerFolder.Click += (_, _) =>
+        {
+            Directory.CreateDirectory(KillstreakAnnouncer.SoundFolder);
+            RadarCommand.TryOpen(KillstreakAnnouncer.SoundFolder);
+        };
+        Full(announcerFolder);
+        Full(new Label
+        {
+            Text = "Optional WAV filenames: double-kill, multi-kill, monster-kill, ultra-kill, rampage, godlike.",
+            AutoSize = true, ForeColor = Muted, MaximumSize = new Size(420, 0)
+        });
 
         Section("PvP", "Players and faction");
         var enemies = Check("Show enemies with faction and PvP rank", settings.ShowEnemies);
@@ -403,17 +428,20 @@ internal sealed class SettingsForm : Form
         resetCube.Click += (_, _) => resetCubeArrow?.Invoke();
         Full(Flow(cubeArrow, resetCube));
 
-        var enemyStats = Check("Show selected enemy HP", settings.ShowEnemyStats);
+        var enemyStats = Check("Show Target HP", settings.TargetHpEnabled);
         TargetStatsChanged = enabled => enemyStats.Checked = enabled;
         enemyStats.CheckedChanged += (_, _) =>
         {
-            if (settings.ShowEnemyStats == enemyStats.Checked) return;
-            settings.ShowEnemyStats = enemyStats.Checked;
+            if (settings.TargetHpEnabled == enemyStats.Checked) return;
+            settings.TargetHpEnabled = enemyStats.Checked;
             Save();
         };
         var resetEnemy = Btn("Reset target stats position");
         resetEnemy.Click += (_, _) => resetEnemyStats?.Invoke();
         Full(Flow(enemyStats, resetEnemy));
+        var targetHpAllMaps = Check("Show Target HP on all maps", settings.ShowEnemyStats);
+        targetHpAllMaps.CheckedChanged += (_, _) => { settings.ShowEnemyStats = targetHpAllMaps.Checked; Save(); };
+        Full(targetHpAllMaps);
 
         // ---- visibility
         Section("Overlay", "Visibility");

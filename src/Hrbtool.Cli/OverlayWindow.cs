@@ -169,10 +169,10 @@ internal sealed class OverlayWindow : Form
         }
         if (e.Button == MouseButtons.Left && OverlayRenderer.TargetStatsRect(RenderScale).Contains(e.Location))
         {
-            _settings.ShowEnemyStats = !_settings.ShowEnemyStats;
+            _settings.TargetHpEnabled = !_settings.TargetHpEnabled;
             _settings.Save();
             if (_settingsForm is { IsDisposed: false })
-                _settingsForm.TargetStatsChanged(_settings.ShowEnemyStats);
+                _settingsForm.TargetStatsChanged(_settings.TargetHpEnabled);
             ApplySettings();
         }
         if (e.Button == MouseButtons.Left && OverlayRenderer.OfficersRect(RenderScale).Contains(e.Location))
@@ -230,7 +230,7 @@ internal sealed class OverlayWindow : Form
         using (var g = Graphics.FromImage(frame))
             OverlayRenderer.Render(g, size, _last, RenderScale, _settings.OverlayRangeM,
                 _settings.ShowEnemies, _settings.ShowOnlyOfficers, _settings.ShowRankPoints, _settings.ShowPlayerList,
-                _settings.ShowRankPointsToday, _settings.ShowCombatToday, _settings.ShowRankPointPopups, _settings.ShowEnemyStats,
+                _settings.ShowRankPointsToday, _settings.ShowCombatToday, _settings.ShowRankPointPopups, _settings.TargetHpEnabled,
                 UpdateAvailable);
         OverlayRenderer.ApplyOpacity(frame, RenderScale, Math.Clamp(_settings.OverlayOpacityPct, 40, 100),
             Math.Clamp(_settings.OverlayListOpacityPct ?? _settings.OverlayOpacityPct, 40, 100), PlayerListVisible);
@@ -478,8 +478,8 @@ internal sealed class OverlayWindow : Form
     {
         var map = _mapState();
         var notificationsEnabled = _settings.ShowRankPointPopups;
-        var visibleOverGame = _settings.OverlayVisible && (map != OverlayMapState.Blocked || notificationsEnabled)
-            && (_moving || WantedOverGame());
+        var overGame = _settings.OverlayVisible && (_moving || WantedOverGame());
+        var visibleOverGame = overGame && (map != OverlayMapState.Blocked || notificationsEnabled);
         var wanted = visibleOverGame && map != OverlayMapState.Blocked;
         _combatPopup.RefreshMessages(SettingsOpen || visibleOverGame, SettingsOpen);
 
@@ -489,8 +489,8 @@ internal sealed class OverlayWindow : Form
         _arrow.SetShown(_heading.Active || _arrow.Positioning);
         _cubeArrow.Positioning = SettingsOpen && _settings.ShowCubeArrow;
         _cubeArrow.SetShown(_settings.ShowCubeArrow && (wanted || SettingsOpen));
-        _enemyStats.Positioning = SettingsOpen && _settings.ShowEnemyStats;
-        _enemyStats.SetShown(_settings.ShowEnemyStats && (wanted || SettingsOpen));
+        _enemyStats.Positioning = SettingsOpen && _settings.TargetHpEnabled;
+        _enemyStats.SetShown(_settings.TargetHpEnabled && (SettingsOpen || wanted || (_settings.ShowEnemyStats && overGame)));
         if (show == Visible) return;
         if (show)
         {

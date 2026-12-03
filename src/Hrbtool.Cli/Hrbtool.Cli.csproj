@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Hrbtool</AssemblyName>
-    <Version>2.0.30</Version>
+    <Version>2.0.37</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>..\..\assets\hrbtool.ico</ApplicationIcon>
     <Product>Hrbtool</Product>
@@ -31,6 +31,8 @@
     <!-- The single "Hrbtool.exe" carries the web UI and the default config inside (see AppPaths). -->
     <EmbeddedResource Include="ClassIcons/*.png" LogicalName="class-icons/%(Filename)%(Extension)" />
     <EmbeddedResource Include="RankIcons/*.png" LogicalName="rank-icons/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="SkillIcons/*.png" LogicalName="skill-icons/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="AnnouncerSounds/*.wav" LogicalName="announcer-sounds/%(Filename)%(Extension)" />
     <EmbeddedResource Include="wwwroot\**" LogicalName="wwwroot/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\config\*.json" LogicalName="config/%(Filename)%(Extension)" />
   </ItemGroup>

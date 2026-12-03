@@ -67,6 +67,9 @@ public sealed partial class RadarEngine
     private readonly Dictionary<RecordKind, long> _lastKind = new();
     private bool _selfFromInfo;
     private uint? _selectedTargetId;
+    private readonly Dictionary<uint, Dictionary<uint, (PlayerEffectKind Kind, long End)>> _unidentifiedEffects = new();
+    private readonly Dictionary<uint, (PlayerEffectKind Kind, long End)> _effectBuffer = new();
+    private long _nextEffectCleanupMs;
     private (string? Result, long At) _selectedTargetDefense;
     private long _startMs;
     private long _quietUntilMs;                       // after a teleport: object churn says nothing about radii
@@ -196,6 +199,11 @@ public sealed partial class RadarEngine
             if (opcode is 0x0140 or 0x0240) ReadMapConfirmation(t, opcode, body);
             if (hasSubject && _players.TryGetValue(id, out var player))
             {
+                if (_unidentifiedEffects.Remove(id, out var pendingEffects))
+                {
+                    foreach (var (instance, effect) in pendingEffects)
+                        if (effect.End > t) player.Effects.TryAdd(instance, effect);
+                }
                 if (isPlayerEffect)
                 {
                     if (opcode == 0x4536) PlayerEffects.ReadSpawn(body, offset, player.Effects);
@@ -207,6 +215,8 @@ public sealed partial class RadarEngine
                 else if (transformed && !wasTransformed)
                     NotifyPlayer(player, PlayerAlertKind.Xform);
             }
+            else if (hasSubject && isPlayerEffect && id != SelfId && !_playerDeaths.ContainsKey(id))
+                RememberUnidentifiedEffects(id, opcode, body, offset, t);
             if (_goneDeadline.Count > 0) CheckGone(t);
             if (_store is ICombatJournal) FlushCombat(t, close: false);
         }
@@ -628,6 +638,11 @@ public sealed partial class RadarEngine
             }).ToList();
 
             var players = PlayerViews(now, ox, oy, oz);
+            var selectedPlayer = _selectedTargetId is { } selected ? players.Find(p => p.EntityId == selected) : null;
+            IReadOnlyCollection<(PlayerEffectKind Kind, long End)> selectedEffects = [];
+            if (_selectedTargetId is { } targetId)
+                selectedEffects = _players.GetValueOrDefault(targetId)?.Effects.Values ??
+                    _unidentifiedEffects.GetValueOrDefault(targetId)?.Values ?? selectedEffects;
             return new RadarSnapshot(
                 now, SelfId, MapId, Zone ?? _cubes.Values.Select(c => c.Zone).FirstOrDefault(z => z is not null),
                 SelfFix is { } sf ? new FixView(sf.X, sf.Y, sf.Z, SelfFixMs, now - SelfFixMs, sf.Kind.ToString()) : null,
@@ -640,7 +655,9 @@ public sealed partial class RadarEngine
                 Frames)
             {
                 Players = players,
-                SelectedTargetPlayer = _selectedTargetId is { } selected ? players.Find(p => p.EntityId == selected) : null,
+                SelectedTargetPlayer = selectedPlayer,
+                SelectedTargetProtection = PlayerEffects.ActiveProtection(selectedEffects, now),
+                SelectedTargetHasSalvation = selectedEffects.Any(effect => effect.Kind == PlayerEffectKind.Salvation && effect.End > now),
                 SelectedTargetId = _selectedTargetId,
                 SelectedTargetHp = _selectedTargetId is { } target ? PlayerHp(target, now) : null,
                 SelectedTargetDefense = now - _selectedTargetDefense.At < 1800 ? _selectedTargetDefense.Result : null,
@@ -697,6 +714,8 @@ public sealed record RadarSnapshot(long NowMs, uint? SelfId, int? MapId, string?
     public uint? SelectedTargetHp { get; init; }
     public string? SelectedTargetDefense { get; init; }
     public PlayerView? SelectedTargetPlayer { get; init; }
+    public TargetProtection? SelectedTargetProtection { get; init; }
+    public bool SelectedTargetHasSalvation { get; init; }
     public List<PlayerView> Players { get; init; } = [];
     public string OwnFaction { get; init; } = "Unknown";
     public string FactionSetting { get; init; } = "Auto";

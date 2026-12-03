@@ -6,6 +6,7 @@ using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Hrbtool.Core.Minimap;
+using Hrbtool.Core.Protocol;
 using Hrbtool.Core.Radar;
 
 namespace Hrbtool.Cli;
@@ -78,7 +79,8 @@ internal sealed class ArrowWindow : Form
     private float RenderScale => DeviceDpi / 96f * Math.Clamp(_settings.ArrowScalePct, 50, 250) / 100f;
 
     private Size LiveSize => _kind == IndicatorKind.Officers ? ArrowRenderer.MeasureTargets(RenderScale)
-        : new Size((int)(250 * RenderScale), (int)((_kind == IndicatorKind.Enemy ? 78 : 128) * RenderScale));
+        : _kind == IndicatorKind.Enemy ? ArrowRenderer.MeasureEnemy(RenderScale)
+        : new Size((int)(250 * RenderScale), (int)(128 * RenderScale));
 
     private Size AnchorOffset => new(LiveSize.Width / 2, (_kind == IndicatorKind.Cube ? (int)(110 * RenderScale) : LiveSize.Height) / 2 +
         (_kind == IndicatorKind.Officers ? (int)(_settings.ArrowVerticalOffset * RenderScale) : 0));
@@ -176,7 +178,8 @@ internal sealed class ArrowWindow : Form
         using (var g = Graphics.FromImage(bitmap))
         {
             if (_kind == IndicatorKind.Cube) ArrowRenderer.RenderCube(g, scale, _snapshot(), _heading.Current?.YawDeg, _positioning);
-            else if (_kind == IndicatorKind.Enemy) ArrowRenderer.RenderEnemy(g, scale, _snapshot(), _positioning);
+            else if (_kind == IndicatorKind.Enemy)
+                ArrowRenderer.RenderEnemy(g, scale, _snapshot(), _positioning, _settings.ShowEnemyStats);
             else if (_positioning) ArrowRenderer.RenderPreview(g, scale);
             else if (_settings.ExperimentalEdgeMarkers) DrawEdgeMarker(g, size, _snapshot(), _heading.Current?.YawDeg);
             else ArrowRenderer.RenderOfficers(g, scale, _snapshot(), _heading.Current?.YawDeg,
@@ -385,21 +388,47 @@ internal static class ArrowRenderer
             Outlined(g, preview ? "Drag to move" : "North ↑", font, Color.Gainsboro, 12, distanceY + 17, 226);
     }
 
-    public static void RenderEnemy(Graphics g, float scale, RadarSnapshot? snapshot, bool preview)
+    private const int EnemyWidth = 272;
+    private const int EnemyHeight = 132;
+
+    public static Size MeasureEnemy(float scale) => new((int)(EnemyWidth * scale), (int)(EnemyHeight * scale));
+
+    private static Lazy<Bitmap> SkillIcon(string name) => new(() =>
+    {
+        using var stream = typeof(ArrowRenderer).Assembly.GetManifestResourceStream($"skill-icons/{name}.png")
+            ?? throw new InvalidOperationException($"The embedded skill icon '{name}' is missing.");
+        using var bitmap = new Bitmap(stream);
+        return new Bitmap(bitmap);
+    });
+
+    private static readonly Lazy<Bitmap> SalvationIcon = SkillIcon("salvation");
+    private static readonly Lazy<Bitmap> TenaciousnessIcon = SkillIcon("tenaciousness");
+    private static readonly Lazy<Bitmap> HibernationIcon = SkillIcon("hibernation");
+    private static readonly Lazy<Bitmap> EvasionStanceIcon = SkillIcon("evasion-stance");
+    private static readonly Lazy<Bitmap> BarrierSpellIcon = SkillIcon("barrier-spell");
+    private static readonly Lazy<Bitmap> NezekansShieldIcon = SkillIcon("nezekans-shield");
+
+    public static void RenderEnemy(Graphics g, float scale, RadarSnapshot? snapshot, bool preview, bool allMaps)
     {
         var target = snapshot?.SelectedTargetPlayer;
-        if (!preview && (target is not { IsEnemy: true } || target.EntityId != snapshot?.SelectedTargetId ||
-            snapshot.MapId is not { } map || !RadarCommand.IsRadarMap(map))) return;
+        var protection = preview ? TargetProtection.Salvation : snapshot?.SelectedTargetProtection;
+        if (!preview && (snapshot?.SelectedTargetId is not { } id || id == snapshot.SelfId ||
+            (target is null && snapshot.SelectedTargetHp is null && protection is null))) return;
+        if (!preview && !allMaps && (target?.IsEnemy != true ||
+            snapshot?.MapId is not { } map || !RadarCommand.IsRadarMap(map))) return;
 
         g.ScaleTransform(scale, scale);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        OverlayRenderer.DrawPanel(g, 250, 78);
-        using var title = new Font("Segoe UI", 10, FontStyle.Bold);
-        using var detail = new Font("Segoe UI", 9, FontStyle.Bold);
-        var name = preview ? "Selected enemy" : target!.Name;
+        OverlayRenderer.DrawPanel(g, EnemyWidth, protection is null ? 72 : EnemyHeight);
+        using var title = new Font("Segoe UI", 11, FontStyle.Bold);
+        using var number = new Font("Segoe UI", 17, FontStyle.Bold);
+        using var detail = new Font("Segoe UI", 9);
+        var name = preview ? "Selected target" : target?.Name ?? "Selected target";
         var hp = preview ? "12,450 HP" : snapshot?.SelectedTargetHp is { } value ? $"{value:N0} HP" : "HP unknown";
-        Outlined(g, name, title, Palette.Text, 10, 7, 230);
-        Outlined(g, hp, title, Palette.Text, 10, 29, 230);
+        using var accent = new SolidBrush(Palette.Visible);
+        g.FillRectangle(accent, 8, 14, 3, 43);
+        Outlined(g, name, title, Palette.Text, 19, 9, preview ? 158 : 240);
+        Outlined(g, hp, number, Palette.Text, 19, 32, 235);
         var status = preview ? "Drag to move" : snapshot?.SelectedTargetDefense switch
         {
             "Block" => "Blocked",
@@ -410,7 +439,35 @@ internal static class ArrowRenderer
             _ => null
         };
         if (status is not null)
-            Outlined(g, status, detail, preview ? Palette.Muted : Palette.Warn, 10, 53, 230);
+            Outlined(g, status, detail, preview ? Palette.Muted : Palette.Warn, 175, 12, 88);
+
+        if (protection is not { } skill) return;
+        var (label, icon) = skill switch
+        {
+            TargetProtection.Tenaciousness => ("Tenaciousness", TenaciousnessIcon),
+            TargetProtection.Hibernation => ("Hibernation", HibernationIcon),
+            TargetProtection.EvasionStance => ("Evasion Stance", EvasionStanceIcon),
+            TargetProtection.BarrierSpell => ("Barrier Spell", BarrierSpellIcon),
+            TargetProtection.NezekansShield => ("Nezekan's Shield", NezekansShieldIcon),
+            _ => ("Salvation", SalvationIcon)
+        };
+        var warning = skill switch
+        {
+            TargetProtection.EvasionStance => "Evading!",
+            TargetProtection.BarrierSpell => "HP protected!",
+            TargetProtection.NezekansShield => "Shielded!",
+            _ => "Immortal!"
+        };
+        using var banner = new GraphicsPath();
+        banner.AddRoundedRectangle(new RectangleF(8, 70, 256, 54), new SizeF(7, 7));
+        using var bannerFill = new SolidBrush(Color.FromArgb(224, 52, 35, 29));
+        using var bannerBorder = new Pen(Color.FromArgb(190, Palette.OutOfView));
+        g.FillPath(bannerFill, banner);
+        g.DrawPath(bannerBorder, banner);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.DrawImage(icon.Value, 15, 77, 40, 40);
+        Outlined(g, warning, title, Palette.Opening, 65, 76, 185);
+        Outlined(g, label, detail, Palette.Text, 65, 99, 185);
     }
 
     public static void RenderOfficers(Graphics g, float scale, RadarSnapshot? snapshot, double? yaw,

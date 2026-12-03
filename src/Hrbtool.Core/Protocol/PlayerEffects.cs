@@ -1,6 +1,8 @@
 namespace Hrbtool.Core.Protocol;
 
-internal enum PlayerEffectKind { Transform, Hide, Salvation }
+internal enum PlayerEffectKind { Transform, Hide, Salvation, Tenaciousness, Hibernation, EvasionStance, BarrierSpell, NezekansShield }
+
+public enum TargetProtection { Salvation, Tenaciousness, Hibernation, EvasionStance, BarrierSpell, NezekansShield }
 
 internal static class PlayerEffects
 // Wire layouts adapted from A2Tools/Daevalog abnormal.rs (GPL-3.0), commit 537452fbac9fc1db1e46e0b06d42015594fa9f25
@@ -13,9 +15,41 @@ internal static class PlayerEffects
         45001001 or 45002001 or 45003001 or 45003501 or 45004001 or 45005001 or
         45006001 or 45006501 or 45009001 or 45501001 or 50101 or 50201 or 50301 or 9000100 => PlayerEffectKind.Transform,
         131800201 or 141900201 => PlayerEffectKind.Hide,
-        172700001 => PlayerEffectKind.Salvation,
+        172700001 or 172700101 => PlayerEffectKind.Salvation,
+        113800001 => PlayerEffectKind.Tenaciousness,
+        154100001 => PlayerEffectKind.Hibernation,
+        130800001 => PlayerEffectKind.EvasionStance,
+        184400001 => PlayerEffectKind.BarrierSpell,
+        123200001 => PlayerEffectKind.NezekansShield,
         _ => null,
     };
+
+    public static TargetProtection? ActiveProtection(IEnumerable<(PlayerEffectKind Kind, long End)> effects, long now)
+    {
+        TargetProtection? active = null;
+        var latestEnd = now;
+        var bestPriority = -1;
+        foreach (var (kind, end) in effects)
+        {
+            var protection = kind switch
+            {
+                PlayerEffectKind.Salvation => TargetProtection.Salvation,
+                PlayerEffectKind.Tenaciousness => TargetProtection.Tenaciousness,
+                PlayerEffectKind.Hibernation => TargetProtection.Hibernation,
+                PlayerEffectKind.EvasionStance => TargetProtection.EvasionStance,
+                PlayerEffectKind.BarrierSpell => TargetProtection.BarrierSpell,
+                PlayerEffectKind.NezekansShield => TargetProtection.NezekansShield,
+                _ => (TargetProtection?)null,
+            };
+            if (protection is null || end <= now) continue;
+            var priority = protection == TargetProtection.NezekansShield ? 0 : 1;
+            if (priority < bestPriority || (priority == bestPriority && end <= latestEnd)) continue;
+            active = protection;
+            latestEnd = end;
+            bestPriority = priority;
+        }
+        return active;
+    }
 
     private static bool Entry(ReadOnlySpan<byte> body, ref int at, bool listed,
         out uint instance, out uint effect, out long end)

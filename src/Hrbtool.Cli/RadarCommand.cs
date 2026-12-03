@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Text.Json;
+using Hrbtool.Core.Audio;
 using Hrbtool.Core.Capture;
 using Hrbtool.Core.Dump;
 using Hrbtool.Core.Protocol;
@@ -278,6 +279,20 @@ internal static class RadarCommand
             if (CubeSound.Play(null, settings.SoundVolumePct, Hrbtool.Core.Audio.WavVolume.DefenseParry) is { } note) Log(note);
         }
 
+        var killstreak = new KillstreakAnnouncer();
+        if (beep && replay is null)
+            engine.PlayerKillConfirmed += (time, rank) =>
+            {
+                var cue = killstreak.RecordKill(time, rank);
+                if (cue is null || !settings.KillstreakSoundsEnabled) return;
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    if (!stop.IsSet && settings.KillstreakSoundsEnabled &&
+                        KillstreakAnnouncer.Play(cue, settings.SoundVolumePct) is { } note)
+                        Log(note);
+                });
+            };
+
         var lastDetection = new Dictionary<(PlayerFaction, string), long>();
         var lastXformWarning = new Dictionary<(PlayerFaction, string), long>();
         var xformPlayed = false;
@@ -468,6 +483,7 @@ internal static class RadarCommand
         CombatTotals? todayCombat = null;
         DateTime combatDate = default;
         long nextCombatRefresh = 0;
+        (uint? Target, TargetProtection? Protection) previousProtection = default;
         RadarSnapshot ReadOverlay()
         {
             var snapshotStarted = Stopwatch.GetTimestamp();
@@ -476,6 +492,14 @@ internal static class RadarCommand
                 maxSnapshotGap = Math.Max(maxSnapshotGap, snapshotTick - previousSnapshotTick);
             previousSnapshotTick = snapshotTick;
             var snapshot = engine.Snapshot(replay is null ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : null);
+            var currentProtection = (snapshot.SelectedTargetId, snapshot.SelectedTargetProtection);
+            if (currentProtection != previousProtection && currentProtection.SelectedTargetId != snapshot.SelfId &&
+                currentProtection.SelectedTargetProtection is not (null or TargetProtection.NezekansShield) &&
+                beep && replay is null && settings.ImmortalitySoundEnabled)
+            {
+                if (CubeSound.Play(null, settings.SoundVolumePct, WavVolume.ImmortalityWarning) is { } note) Log(note);
+            }
+            previousProtection = currentProtection;
             // MapLoad replaces the previous map ID, including when entering non-Rift maps.
             var riftActive = settings.AutoRiftFilter && snapshot.MapId is { } mapId && IsRiftMap(mapId);
             if (riftActive)
@@ -689,7 +713,7 @@ internal static class RadarCommand
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int cmdShow);
 
-    private static void TryOpen(string url)
+    internal static void TryOpen(string url)
     {
         try
         {

@@ -15,6 +15,7 @@ public sealed partial class RadarEngine
     private AbyssMatchup? _abyssMatchup;
     private int? AbyssOpponentServer => MapId == AbyssMatchup.MapId ? _abyssMatchup?.ServerId : null;
     private CombatOutcome? _ownDeath;
+    public event Action<long, uint?>? PlayerKillConfirmed;
     private long _nextCombatFlush;
 
     private void TrackCombat(uint opponent, TrackedPlayer player, CombatHit hit, bool defended)
@@ -141,6 +142,7 @@ public sealed partial class RadarEngine
         victimServer ??= AbyssOpponentServer;
         journal.SaveCombatOutcome(new(Guid.NewGuid().ToString("N"), t, true, victimName,
             victimServer, MapId, position?.X, position?.Y, approximate));
+        PlayerKillConfirmed?.Invoke(t, player?.Identity.RankCode ?? active?.Data.RankCode);
         FinishFight(victim);
     }
 

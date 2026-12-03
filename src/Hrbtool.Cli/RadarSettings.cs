@@ -49,6 +49,8 @@ internal sealed class RadarSettings
     public bool ShowOnlyOfficers { get; set; } = true;
     public bool ShowCubeArrow { get; set; } = true;
     public System.Drawing.Point? CubeArrowCentre { get; set; }
+    public bool TargetHpEnabled { get; set; } = true;
+    // Keep the existing settings key for the all-maps option.
     public bool ShowEnemyStats { get; set; }
     public System.Drawing.Point? EnemyStatsCentre { get; set; }
     public int? ArrowX { get; set; }
@@ -74,6 +76,8 @@ internal sealed class RadarSettings
     public string? XformSoundFile { get; set; }
     public bool XformSoundEnabled { get; set; } = true;
     public bool DefenseSoundEnabled { get; set; } = true;
+    public bool ImmortalitySoundEnabled { get; set; } = true;
+    public bool KillstreakSoundsEnabled { get; set; }
     public bool CubeSoundEnabled { get; set; } = true;
     public bool SoundEnabled { get; set; } = true;
     /// <summary>Optional .wav played instead of the beep.</summary>

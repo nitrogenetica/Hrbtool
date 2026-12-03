@@ -152,6 +152,8 @@ public sealed partial class RadarEngine
         _opponentServers.Clear();
         _ownDeath = null;
         _selectedTargetId = null;
+        _unidentifiedEffects.Clear();
+        _nextEffectCleanupMs = 0;
         _selectedTargetDefense = default;
         _playerHp.Clear();
         _nextHpCleanupMs = 0;
@@ -263,6 +265,7 @@ public sealed partial class RadarEngine
 
     private void RemovePlayerContact(uint entityId, long timeMs, bool died = false)
     {
+        _unidentifiedEffects.Remove(entityId);
         if (_playerHp.TryGetValue(entityId, out var hp) && timeMs >= hp.TimeMs && (!died || hp.Value != 0))
             _playerHp.Remove(entityId);
         if (!_players.TryGetValue(entityId, out var killed) || timeMs < killed.FirstSeenMs) return;
@@ -277,6 +280,31 @@ public sealed partial class RadarEngine
             if (id != entityId) _playerHp.Remove(id);
             _players.Remove(id);
         }
+    }
+
+    private void RememberUnidentifiedEffects(uint entityId, ushort opcode, ReadOnlySpan<byte> body, int offset, long timeMs)
+    {
+        if (timeMs >= _nextEffectCleanupMs)
+        {
+            foreach (var (id, cached) in _unidentifiedEffects.ToArray())
+            {
+                foreach (var instance in cached.Where(effect => effect.Value.End <= timeMs).Select(effect => effect.Key).ToArray())
+                    cached.Remove(instance);
+                if (cached.Count == 0) _unidentifiedEffects.Remove(id);
+            }
+            _nextEffectCleanupMs = timeMs + 1_000;
+        }
+
+        _effectBuffer.Clear();
+        var known = _unidentifiedEffects.TryGetValue(entityId, out var effects);
+        effects ??= _effectBuffer;
+        if (opcode == 0x4536) PlayerEffects.ReadSpawn(body, offset, effects);
+        else if (opcode != 0x2C38 || known) PlayerEffects.Apply(opcode, body, offset, effects);
+        foreach (var instance in effects.Where(effect => effect.Value.End <= timeMs ||
+                     effect.Value.Kind is PlayerEffectKind.Transform or PlayerEffectKind.Hide).Select(effect => effect.Key).ToArray())
+            effects.Remove(instance);
+        if (effects.Count == 0) _unidentifiedEffects.Remove(entityId);
+        else if (!known) _unidentifiedEffects.Add(entityId, new(effects));
     }
 
     private void UpdatePlayerPosition(PositionFix fix, long t, System.Numerics.Vector3? velocity = null)
@@ -375,7 +403,7 @@ public sealed partial class RadarEngine
         while (hits.TryPeek(out var first) && (time - first.Time > 5000 || hits.Count >= 128))
             hits.Dequeue();
         hits.Enqueue((time, defended));
-        if (defended)
+        if (defended && PlayerEffects.ActiveProtection(player.Effects.Values, time) is null or TargetProtection.NezekansShield)
             NotifyPlayer(player, PlayerAlertKind.Defense);
     }
 

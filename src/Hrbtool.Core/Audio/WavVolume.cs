@@ -23,6 +23,9 @@ public static class WavVolume
 
     public static byte[] XformWarning(int volumePct) => Tone(volumePct, [(220, 160), (0, 35), (165, 200), (110, 230)]);
 
+    public static byte[] ImmortalityWarning(int volumePct) =>
+        Tone(volumePct, [(880, 80), (0, 40), (880, 80), (0, 40), (440, 190)]);
+
     public static byte[] CubeChime(int volumePct) =>
         Tone(volumePct, [(523, 80), (659, 80), (784, 150)]);
 
