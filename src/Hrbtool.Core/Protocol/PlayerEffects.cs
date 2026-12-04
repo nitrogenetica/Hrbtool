@@ -15,11 +15,11 @@ internal static class PlayerEffects
         45001001 or 45002001 or 45003001 or 45003501 or 45004001 or 45005001 or
         45006001 or 45006501 or 45009001 or 45501001 or 50101 or 50201 or 50301 or 9000100 => PlayerEffectKind.Transform,
         131800201 or 141900201 => PlayerEffectKind.Hide,
-        172700001 or 172700101 => PlayerEffectKind.Salvation,
-        113800001 => PlayerEffectKind.Tenaciousness,
+        172700001 or 172700101 or 172700201 => PlayerEffectKind.Salvation,
+        113800001 or 113800201 or 113800301 or 113800401 => PlayerEffectKind.Tenaciousness,
         154100001 or 154100201 or 154100301 or 154100401 => PlayerEffectKind.Hibernation,
-        130800001 => PlayerEffectKind.EvasionStance,
-        184400001 => PlayerEffectKind.BarrierSpell,
+        130800001 or 130800401 => PlayerEffectKind.EvasionStance,
+        184400001 or 184400201 or 184400301 or 184400401 => PlayerEffectKind.BarrierSpell,
         123200001 => PlayerEffectKind.NezekansShield,
         _ => null,
     };

@@ -10,6 +10,8 @@ public sealed partial class RadarEngine
 
     private readonly Dictionary<uint, TrackedPlayer> _players = new();
     private readonly Dictionary<uint, long> _playerDeaths = new();
+    private readonly Dictionary<uint, long> _pendingDetections = new();
+    private const long DetectionGraceMs = 400;
     private PlayerFaction _configuredFaction;
     private PlayerFaction _detectedFaction;
     private string? _rankPointsCharacter;
@@ -32,6 +34,25 @@ public sealed partial class RadarEngine
         var identity = player.Identity;
         return IsEnemy(identity) == true && identity.EntityId != SelfId &&
             !_playerDeaths.ContainsKey(identity.EntityId);
+    }
+
+    private void ScheduleDetection(TrackedPlayer player, long timeMs)
+    {
+        if (IsEnemyContact(player))
+            _pendingDetections.TryAdd(player.Identity.EntityId, timeMs + DetectionGraceMs);
+    }
+
+    private void FlushDetections(long now)
+    {
+        if (_pendingDetections.Count == 0) return;
+        var due = _pendingDetections.Where(entry => entry.Value <= now).Select(entry => entry.Key).ToArray();
+        foreach (var id in due)
+        {
+            _pendingDetections.Remove(id);
+            if (_players.TryGetValue(id, out var player) && now - player.LastSeenMs <= 10_000)
+                NotifyPlayer(player, player.HasEffect(PlayerEffectKind.Transform, now)
+                    ? PlayerAlertKind.DetectedXform : PlayerAlertKind.Detected);
+        }
     }
 
     private bool? IsEnemy(PlayerIdentity identity)
@@ -109,8 +130,7 @@ public sealed partial class RadarEngine
         if (previous != EffectiveOwnFaction || MapId == AbyssMatchup.MapId && previousServer != _ownCombatServer)
             foreach (var player in _players.Values)
                 if (!player.DetectionReported && LastPacketMs - player.LastSeenMs <= 10_000)
-                    NotifyPlayer(player, player.HasEffect(PlayerEffectKind.Transform, LastPacketMs)
-                        ? PlayerAlertKind.DetectedXform : PlayerAlertKind.Detected);
+                    ScheduleDetection(player, timeMs);
     }
 
     public event Action<long>? RankPointsEarned;
@@ -159,6 +179,7 @@ public sealed partial class RadarEngine
         _nextHpCleanupMs = 0;
         _players.Clear();
         _playerDeaths.Clear();
+        _pendingDetections.Clear();
     }
 
     private void OnPlayerRecord(RecordKind kind, long t, ReadOnlySpan<byte> body)
@@ -174,6 +195,9 @@ public sealed partial class RadarEngine
                         known.Identity.ServerId is { } previousServer && identity.ServerId is { } server &&
                         previousServer != server)
                     {
+                        _pendingDetections.Remove(identity.EntityId);
+                        _playerDeaths.Remove(identity.EntityId);
+                        _playerHp.Remove(identity.EntityId);
                         _players[identity.EntityId] = new TrackedPlayer(identity, t);
                         break;
                     }
@@ -230,7 +254,11 @@ public sealed partial class RadarEngine
                         if (entity == SelfId && _ownDeath is { } death && t - death.TimeMs > 2000)
                             _ownDeath = null;
                         if (_playerDeaths.TryGetValue(entity, out var deathMs) && t > deathMs)
+                        {
                             _playerDeaths.Remove(entity);
+                            if (_players.TryGetValue(entity, out var revived))
+                                ScheduleDetection(revived, t);
+                        }
                     }
                 }
                 break;
@@ -243,10 +271,12 @@ public sealed partial class RadarEngine
                     RecordPlayerDeath(dead, t);
                 break;
             case RecordKind.PlayerKilled:
-                TrackKillCredit(t, body);
-                var o = 0;
-                if (Wire.TryVarint(body, ref o, out var victim) && victim != SelfId && body.Length >= o + 5)
-                    RecordPlayerDeath(victim, t);
+                if (PlayerMessages.TryParseKillCredit(body, out var victim, out var killer, out var killerServer,
+                    out var killerName, out var playerKill))
+                {
+                    TrackKillCredit(t, victim, killer, killerServer, killerName, playerKill);
+                    if (victim != SelfId) RecordPlayerDeath(victim, t);
+                }
                 break;
         }
     }
@@ -265,6 +295,7 @@ public sealed partial class RadarEngine
 
     private void RemovePlayerContact(uint entityId, long timeMs, bool died = false)
     {
+        _pendingDetections.Remove(entityId);
         _unidentifiedEffects.Remove(entityId);
         if (_playerHp.TryGetValue(entityId, out var hp) && timeMs >= hp.TimeMs && (!died || hp.Value != 0))
             _playerHp.Remove(entityId);
@@ -276,6 +307,7 @@ public sealed partial class RadarEngine
             .Select(entry => entry.Key).ToArray();
         foreach (var id in duplicates)
         {
+            _pendingDetections.Remove(id);
             if (died) _playerDeaths[id] = Math.Max(_playerDeaths.GetValueOrDefault(id, long.MinValue), timeMs);
             if (id != entityId) _playerHp.Remove(id);
             _players.Remove(id);

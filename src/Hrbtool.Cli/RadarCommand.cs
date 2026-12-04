@@ -152,6 +152,7 @@ internal static class RadarCommand
         var cubeAlertPending = 0;
         // Tap and recording changes share the session lock.
         JsonlWriter? networkDebug = null;
+        LiveSniffer? sniffer = null;
         ProcessPacketCapture? networkPackets = null;
         uint? debugSelfId = null;
         void LogDebugSelf(JsonlWriter writer, long time, uint? selfId)
@@ -168,13 +169,19 @@ internal static class RadarCommand
             try { packets?.Dispose(); }
             finally { writer?.Dispose(); }
         }
-        bool SetNetworkDebug(bool enabled) => session.Read(_ =>
+        bool SetNetworkDebug(bool enabled, bool unfiltered = false) => session.Read(_ =>
         {
             try
             {
                 if (!enabled) StopNetworkDebug();
                 else if (dir is not null && networkDebug is null)
                 {
+                    var adapter = unfiltered ? sniffer?.ActiveDeviceName : null;
+                    if (unfiltered && adapter is null)
+                    {
+                        Log("Network debug: no active adapter. Connect to the game first.");
+                        return false;
+                    }
                     var name = $"network-debug_{DateTime.Now:yyyyMMdd_HHmmss_fffffff}";
                     var path = Path.Combine(dir, name + ".jsonl");
                     networkDebug = new JsonlWriter(path, book) { WriteHeartbeats = false };
@@ -182,8 +189,9 @@ internal static class RadarCommand
                     LogDebugSelf(networkDebug, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), engine.Snapshot().SelfId);
                     Log($"Network debug recording: {path}");
                     var packetPath = Path.Combine(dir, name + ".pcapng");
-                    networkPackets = new ProcessPacketCapture(packetPath, DumpSession.Version, Log);
-                    Log($"Network packet recording: {packetPath}");
+                    networkPackets = new ProcessPacketCapture(packetPath, DumpSession.Version, Log, adapter);
+                    var scope = adapter is null ? "AION 2 sockets" : $"all traffic on {adapter}";
+                    Log($"Network packet recording: {packetPath} ({scope})");
                 }
                 return true;
             }
@@ -243,7 +251,6 @@ internal static class RadarCommand
         if (quitSignal is not null)
             ThreadPool.RegisterWaitForSingleObject(quitSignal, (_, _) => stop.Set(), null, Timeout.Infinite, executeOnlyOnce: true);
 
-        LiveSniffer? sniffer = null;
         var replayState = "";
         object CaptureView() => new
         {

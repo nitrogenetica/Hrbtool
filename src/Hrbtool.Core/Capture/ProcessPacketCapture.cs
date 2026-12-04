@@ -4,7 +4,7 @@ using SharpPcap.LibPcap;
 
 namespace Hrbtool.Core.Capture;
 
-/// <summary>Records packets matching sockets owned by the AION 2 process independently of radar decoding.</summary>
+/// <summary>Records AION 2 socket traffic or all packets on a selected adapter independently of radar decoding.</summary>
 public sealed class ProcessPacketCapture : IDisposable
 {
     private readonly PcapNgWriter _writer;
@@ -12,11 +12,13 @@ public sealed class ProcessPacketCapture : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _capture;
     private readonly Action<string> _log;
+    private readonly string? _unfilteredDeviceName;
     private bool _writeFailed;
 
-    public ProcessPacketCapture(string path, string version, Action<string> log)
+    public ProcessPacketCapture(string path, string version, Action<string> log, string? unfilteredDeviceName = null)
     {
         _log = log;
+        _unfilteredDeviceName = unfilteredDeviceName;
         _writer = new PcapNgWriter(path, "Hrbtool " + version);
         _capture = Task.Run(RunAsync);
     }
@@ -27,17 +29,25 @@ public sealed class ProcessPacketCapture : IDisposable
         try
         {
             // Use independent device instances so the radar keeps its own capture and filter.
-            var devices = LibPcapLiveDeviceList.New();
+            var devices = LibPcapLiveDeviceList.New().Where(device =>
+                _unfilteredDeviceName is null || device.Name == _unfilteredDeviceName).ToArray();
+            if (devices.Length == 0 && _unfilteredDeviceName is not null)
+            {
+                _log($"Network packet capture: adapter {_unfilteredDeviceName} not found.");
+                return;
+            }
             while (!_stop.IsCancellationRequested)
             {
-                var endpoints = GameProcessLocator.FindDebugEndpoints(GameProcessLocator.FindGameProcessIds());
+                var endpoints = _unfilteredDeviceName is null
+                    ? GameProcessLocator.FindDebugEndpoints(GameProcessLocator.FindGameProcessIds())
+                    : null;
                 foreach (var device in devices)
                 {
                     if (_stop.IsCancellationRequested) break;
-                    var filters = endpoints.Where(endpoint => MatchesAdapter(device, endpoint.LocalIp))
+                    var filters = endpoints?.Where(endpoint => MatchesAdapter(device, endpoint.LocalIp))
                         .Select(endpoint => endpoint.Filter).Distinct().Order(StringComparer.Ordinal).ToArray();
                     var wasActive = active.TryGetValue(device, out var previous);
-                    if (filters.Length == 0)
+                    if (filters is { Length: 0 })
                     {
                         if (wasActive)
                         {
@@ -47,7 +57,7 @@ public sealed class ProcessPacketCapture : IDisposable
                         continue;
                     }
 
-                    var filter = string.Join(" or ", filters);
+                    var filter = filters is null ? "" : string.Join(" or ", filters);
                     if (filter == previous) continue;
                     try
                     {
@@ -59,7 +69,7 @@ public sealed class ProcessPacketCapture : IDisposable
                             });
                             device.OnPacketArrival += OnPacketArrival;
                         }
-                        device.Filter = filter;
+                        if (filters is not null) device.Filter = filter;
                         if (!wasActive) device.StartCapture();
                         active[device] = filter;
                     }

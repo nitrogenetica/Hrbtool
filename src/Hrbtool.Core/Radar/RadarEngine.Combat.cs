@@ -80,13 +80,14 @@ public sealed partial class RadarEngine
         lock (_gate) FlushCombat(LastPacketMs, close: true);
     }
 
-    private void TrackKillCredit(long t, ReadOnlySpan<byte> body)
+    private void TrackKillCredit(long t, uint victim, uint killer, int server, string killerName, bool playerKill)
     {
-        if (_store is not ICombatJournal journal || SelfId is not { } self ||
-            !PlayerMessages.TryParseKillCredit(body, out var victim, out var killer, out var server,
-                out var killerName, out var playerKill)) return;
+        if (_store is not ICombatJournal journal) return;
+        var self = SelfId;
+        var ownKill = killer == self || (_ownCombatServer == server &&
+            string.Equals(_rankPointsCharacter, killerName, StringComparison.OrdinalIgnoreCase));
         var knownKiller = _players.TryGetValue(killer, out var killerContact) && killerContact.Identity.Name == killerName;
-        if (MapId == AbyssMatchup.MapId && playerKill && killer != self &&
+        if (MapId == AbyssMatchup.MapId && playerKill && !ownKill &&
             _ownCombatServer is { } ownServer && server != ownServer &&
             (victim == self || knownKiller) &&
             (_abyssMatchup is null || t >= _abyssMatchup.ObservedMs))
@@ -105,7 +106,7 @@ public sealed partial class RadarEngine
             }
             _abyssMatchup = matchup;
         }
-        if (killer != self && (knownKiller || victim == self && playerKill))
+        if (!ownKill && (knownKiller || victim == self && playerKill))
         {
             _opponentServers[killer] = (killerName, server);
             if (_activeFights.TryGetValue(killer, out var fight) && fight.Data.Opponent == killerName)
@@ -122,7 +123,7 @@ public sealed partial class RadarEngine
             t - hitTime is >= 0 and <= AssistWindowMs;
         if (contributed) _recentAssistHits.Remove(victim);
         var active = _activeFights.GetValueOrDefault(victim);
-        if (killer != self)
+        if (!ownKill)
         {
             if (contributed)
             {

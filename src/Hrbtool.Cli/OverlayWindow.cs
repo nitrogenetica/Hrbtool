@@ -231,7 +231,7 @@ internal sealed class OverlayWindow : Form
             OverlayRenderer.Render(g, size, _last, RenderScale, _settings.OverlayRangeM,
                 _settings.ShowEnemies, _settings.ShowOnlyOfficers, _settings.ShowRankPoints, _settings.ShowPlayerList,
                 _settings.ShowRankPointsToday, _settings.ShowCombatToday, _settings.ShowRankPointPopups, _settings.TargetHpEnabled,
-                UpdateAvailable);
+                UpdateAvailable, _heading.Current?.YawDeg, _settings.RotateRadarWithCamera);
         OverlayRenderer.ApplyOpacity(frame, RenderScale, Math.Clamp(_settings.OverlayOpacityPct, 40, 100),
             Math.Clamp(_settings.OverlayListOpacityPct ?? _settings.OverlayOpacityPct, 40, 100), PlayerListVisible);
         PresentLayeredFrame(Handle, frame);
@@ -733,7 +733,7 @@ internal static class OverlayRenderer
     public static void Render(Graphics g, Size size, RadarSnapshot? s, float scale, int rangeM,
         bool showEnemies = true, bool onlyOfficers = true, bool showRankPoints = true, bool showPlayerList = true,
         bool showRankPointsToday = false, bool showCombatToday = false, bool showRankPopups = false, bool showTargetStats = false,
-        bool updateAvailable = false)
+        bool updateAvailable = false, double? cameraYaw = null, bool rotateWithCamera = false)
     {
         var playerListVisible = showEnemies && showPlayerList;
         var footerRows = FooterRows(showRankPoints, showRankPointsToday, showCombatToday);
@@ -820,10 +820,16 @@ internal static class OverlayRenderer
         var cy = Header + Side / 2;
         var r = Side / 2 - Margin;
         var px2world = r / (rangeM * 100f); // pixels per game unit
+        var radarYaw = rotateWithCamera ? cameraYaw : null;
+        var yaw = (radarYaw ?? 0) * Math.PI / 180;
+        var sin = Math.Sin(yaw);
+        var cos = Math.Cos(yaw);
 
         // rings, cross, north
         using (var field = new SolidBrush(Color.FromArgb(155, Palette.Field)))
             g.FillEllipse(field, cx - r, cy - r, 2 * r, 2 * r);
+        if (cameraYaw is { } heading)
+            DrawViewCone(g, cx, cy, r, heading - (radarYaw ?? 0));
         using (var ring = new Pen(Palette.Line, 1))
         {
             g.DrawEllipse(ring, cx - r, cy - r, 2 * r, 2 * r);
@@ -832,7 +838,11 @@ internal static class OverlayRenderer
             g.DrawLine(ring, cx, cy - r, cx, cy + r);
         }
         Text(g, $"{rangeM / 2} m", tiny, Palette.Muted, cx + 3, cy - r / 2 - 12);
-        Text(g, "N", small, Palette.Text, cx - 4, cy - r - 13);
+        if (radarYaw is null)
+            Text(g, "N", small, Palette.Text, cx - 4, cy - r - 13);
+        else
+            Text(g, "N", small, Palette.Text, cx - (float)(sin * (r - 10)),
+                cy - (float)(cos * (r - 10)) - 7, center: true);
         if (s is null || me is null)
         {
             if (playerListVisible) EnemyList(g, s, small, tiny, onlyOfficers, pulse);
@@ -847,7 +857,8 @@ internal static class OverlayRenderer
             double dx = x - me.X, dy = y - me.Y;
             var n = dx * o.NorthX + dy * o.NorthY;
             var e = dx * o.EastX + dy * o.EastY;
-            return new PointF(cx + (float)(e * px2world), cy - (float)(n * px2world));
+            return new PointF(cx + (float)((e * cos - n * sin) * px2world),
+                cy - (float)((n * cos + e * sin) * px2world));
         }
 
 
@@ -1135,6 +1146,26 @@ internal static class OverlayRenderer
         if (s is null) return null;
         if (s.Ring is { } r && (s.Self is null || r.TimeMs > s.Self.TimeMs)) return new MeView(r.X, r.Y, r.AgeMs, r.Uncertainty);
         return s.Self is { } f ? new MeView(f.X, f.Y, f.AgeMs, 0) : null;
+    }
+
+    private static void DrawViewCone(Graphics g, float cx, float cy, float radius, double bearing)
+    {
+        const float spread = 100;
+        var direction = (float)bearing - 90;
+        var start = direction - spread / 2;
+        var center = new PointF(cx, cy);
+        PointF Rim(float degrees)
+        {
+            var angle = degrees * MathF.PI / 180;
+            return new PointF(cx + radius * MathF.Cos(angle), cy + radius * MathF.Sin(angle));
+        }
+
+        var tint = Color.FromArgb(245, 220, 159);
+        using var fill = new LinearGradientBrush(center, Rim(direction), Color.FromArgb(86, tint), Color.FromArgb(22, tint));
+        using var edge = new Pen(Color.FromArgb(126, tint));
+        g.FillPie(fill, cx - radius, cy - radius, radius * 2, radius * 2, start, spread);
+        g.DrawLine(edge, center, Rim(start));
+        g.DrawLine(edge, center, Rim(start + spread));
     }
 
     private static bool Inside(PointF p, float cx, float cy, float r) => (p.X - cx) * (p.X - cx) + (p.Y - cy) * (p.Y - cy) <= r * r;

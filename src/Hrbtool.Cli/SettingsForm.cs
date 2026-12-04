@@ -17,7 +17,7 @@ internal sealed record OverlayActions(
     Action? TestCubeSound = null,
     Action? TestXformSound = null,
     Action? TestDefenseSound = null,
-    Func<bool, bool>? SetNetworkDebug = null,
+    Func<bool, bool, bool>? SetNetworkDebug = null,
     Func<bool>? IsNetworkDebugActive = null,
     Action? ResetCombatPopup = null);
 
@@ -331,6 +331,9 @@ internal sealed class SettingsForm : Form
             Save();
         };
         Row("Overlay view", overlayView);
+        var rotateRadar = Check("Rotate radar with camera", settings.RotateRadarWithCamera);
+        rotateRadar.CheckedChanged += (_, _) => { settings.RotateRadarWithCamera = rotateRadar.Checked; Save(); };
+        Full(rotateRadar);
         Full(new Label { Text = "Edge markers: hold Alt to show target HP.", AutoSize = true, ForeColor = Fg });
 
         var range = Combo(OverlayWindow.Ranges.Select(r => $"{r} m"), Array.IndexOf(OverlayWindow.Ranges, settings.OverlayRangeM));
@@ -509,14 +512,21 @@ internal sealed class SettingsForm : Form
         if (actions.SetNetworkDebug is { } setDebug && actions.IsNetworkDebugActive is { } isDebugActive)
         {
             var debug = Btn("");
-            void RefreshDebug() => debug.Text = isDebugActive() ? "Stop network debug capture" : "Start network debug capture";
+            var unfiltered = new CheckBox { Text = "Capture all traffic on the active adapter", AutoSize = true, ForeColor = Fg };
+            void RefreshDebug()
+            {
+                var active = isDebugActive();
+                debug.Text = active ? "Stop network debug capture" : "Start network debug capture";
+                unfiltered.Enabled = !active;
+            }
             RefreshDebug();
             debug.Click += (_, _) =>
             {
-                if (!setDebug(!isDebugActive()))
+                if (!setDebug(!isDebugActive(), unfiltered.Checked))
                     MessageBox.Show(this, "Could not change network logging. See radar.log for details.", "Hrbtool");
                 RefreshDebug();
             };
+            Full(unfiltered);
             Full(debug);
         }
         Section("App", "Keyboard shortcuts");

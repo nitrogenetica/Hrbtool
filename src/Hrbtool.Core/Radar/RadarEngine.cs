@@ -211,8 +211,8 @@ public sealed partial class RadarEngine
                 }
                 var transformed = player.HasEffect(PlayerEffectKind.Transform, t);
                 if (isIdentity && (!wasDetected || !ReferenceEquals(previous, player)))
-                    NotifyPlayer(player, transformed ? PlayerAlertKind.DetectedXform : PlayerAlertKind.Detected);
-                else if (transformed && !wasTransformed)
+                    ScheduleDetection(player, t);
+                else if (transformed && !wasTransformed && !_pendingDetections.ContainsKey(id))
                     NotifyPlayer(player, PlayerAlertKind.Xform);
             }
             else if (hasSubject && isPlayerEffect && id != SelfId && !_playerDeaths.ContainsKey(id))
@@ -598,6 +598,7 @@ public sealed partial class RadarEngine
         lock (_gate)
         {
             var now = Math.Max(LastPacketMs, wallTimeMs ?? LastPacketMs);
+            FlushDetections(now);
             TrimRankPoints(now);
             foreach (var c in _cubes.Values.ToList())
             {
@@ -640,7 +641,7 @@ public sealed partial class RadarEngine
             var players = PlayerViews(now, ox, oy, oz);
             var selectedPlayer = _selectedTargetId is { } selected ? players.Find(p => p.EntityId == selected) : null;
             IReadOnlyCollection<(PlayerEffectKind Kind, long End)> selectedEffects = [];
-            if (_selectedTargetId is { } targetId)
+            if (_selectedTargetId is { } targetId && !_playerDeaths.ContainsKey(targetId))
                 selectedEffects = _players.GetValueOrDefault(targetId)?.Effects.Values ??
                     _unidentifiedEffects.GetValueOrDefault(targetId)?.Values ?? selectedEffects;
             return new RadarSnapshot(

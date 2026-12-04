@@ -40,6 +40,7 @@ public sealed class LiveSniffer : IDisposable
 
     public string Status { get; private set; } = "stopped";
     public string? DeviceDescription { get; private set; }
+    public string? ActiveDeviceName => _device?.Name;
     public string? Filter => _filter;
 
     public static bool IsNpcapInstalled() =>
