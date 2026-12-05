@@ -30,6 +30,11 @@ internal sealed class RadarSettings
     public int? CombatPopupY { get; set; }
     public int? OverlayX { get; set; }
     public int? OverlayY { get; set; }
+    public bool ShowBuffOverlay { get; set; }
+    public int? BuffOverlayX { get; set; }
+    public int? BuffOverlayY { get; set; }
+    public int? ControlOverlayX { get; set; }
+    public int? ControlOverlayY { get; set; }
     public bool OverlayVisible { get; set; } = true;
     public int OverlayRangeM { get; set; } = 120;
     /// <summary>Hide the overlay while the mouse cursor is visible (in-game menus / UI mode).</summary>

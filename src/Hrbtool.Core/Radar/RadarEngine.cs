@@ -67,8 +67,9 @@ public sealed partial class RadarEngine
     private readonly Dictionary<RecordKind, long> _lastKind = new();
     private bool _selfFromInfo;
     private uint? _selectedTargetId;
-    private readonly Dictionary<uint, Dictionary<uint, (PlayerEffectKind Kind, long End)>> _unidentifiedEffects = new();
-    private readonly Dictionary<uint, (PlayerEffectKind Kind, long End)> _effectBuffer = new();
+    private readonly Dictionary<uint, Dictionary<uint, TrackedPlayerEffect>> _unidentifiedEffects = new();
+    private readonly Dictionary<uint, TrackedPlayerEffect> _ownEffects = new();
+    private readonly Dictionary<uint, TrackedPlayerEffect> _effectBuffer = new();
     private long _nextEffectCleanupMs;
     private (string? Result, long At) _selectedTargetDefense;
     private long _startMs;
@@ -197,7 +198,14 @@ public sealed partial class RadarEngine
             if (opcode == 0x0438) RecordAttack(body, t);
             if (opcode == 0x73E2) RecordRankPoints(t, body);
             if (opcode is 0x0140 or 0x0240) ReadMapConfirmation(t, opcode, body);
-            if (hasSubject && _players.TryGetValue(id, out var player))
+            if (isPlayerEffect && hasSubject && id == SelfId)
+            {
+                if (opcode == 0x4536) PlayerEffects.ReadSpawn(body, offset, _ownEffects, includeUnknown: true);
+                else PlayerEffects.Apply(opcode, body, offset, _ownEffects, includeUnknown: true);
+                foreach (var instance in _ownEffects.Where(entry => entry.Value.End <= t).Select(entry => entry.Key).ToArray())
+                    _ownEffects.Remove(instance);
+            }
+            else if (hasSubject && _players.TryGetValue(id, out var player))
             {
                 if (_unidentifiedEffects.Remove(id, out var pendingEffects))
                 {
@@ -227,10 +235,12 @@ public sealed partial class RadarEngine
         switch (kind)
         {
             case RecordKind.SelfInfo:
-                if (FirstVarint(body) is { } self)
+                var identityOffset = 0;
+                if (Wire.TryVarint(body, ref identityOffset, out var self) && self != 0)
                 {
                     _selfFromInfo = true;
                     SetSelf(self);
+                    PlayerEffects.ReadSpawn(body, identityOffset, _ownEffects, includeUnknown: true);
                 }
                 OnSelfIdentity(body, t);
                 break;
@@ -296,7 +306,11 @@ public sealed partial class RadarEngine
         _ownDeath = null;
         SelfId = id;
         _detectedFaction = PlayerFaction.Unknown;
-        _players.Remove(id);
+        _ownEffects.Clear();
+        if (_players.Remove(id, out var player))
+            foreach (var (instance, effect) in player.Effects) _ownEffects[instance] = effect;
+        if (_unidentifiedEffects.Remove(id, out var pending))
+            foreach (var (instance, effect) in pending) _ownEffects.TryAdd(instance, effect);
         SelfFix = null;
         SelfFixMs = 0;
         Ring = null;
@@ -640,7 +654,7 @@ public sealed partial class RadarEngine
 
             var players = PlayerViews(now, ox, oy, oz);
             var selectedPlayer = _selectedTargetId is { } selected ? players.Find(p => p.EntityId == selected) : null;
-            IReadOnlyCollection<(PlayerEffectKind Kind, long End)> selectedEffects = [];
+            IReadOnlyCollection<TrackedPlayerEffect> selectedEffects = [];
             if (_selectedTargetId is { } targetId && !_playerDeaths.ContainsKey(targetId))
                 selectedEffects = _players.GetValueOrDefault(targetId)?.Effects.Values ??
                     _unidentifiedEffects.GetValueOrDefault(targetId)?.Values ?? selectedEffects;
@@ -656,6 +670,13 @@ public sealed partial class RadarEngine
                 Frames)
             {
                 Players = players,
+                OwnBuffs = _ownEffects.Values.Where(effect => effect.End > now)
+                    .GroupBy(effect => (effect.Kind, Id: effect.Kind is null ? effect.Id : 0))
+                    .Select(group => group.MaxBy(effect => effect.End))
+                    .OrderBy(effect => effect.Kind is null)
+                    .ThenBy(effect => effect.Id)
+                    .Select(effect => new ActiveBuff(effect.Id, effect.Kind, effect.End == PlayerEffects.Never ? null : effect.End))
+                    .ToArray(),
                 SelectedTargetPlayer = selectedPlayer,
                 SelectedTargetProtection = PlayerEffects.ActiveProtection(selectedEffects, now),
                 SelectedTargetHasSalvation = selectedEffects.Any(effect => effect.Kind == PlayerEffectKind.Salvation && effect.End > now),
@@ -706,10 +727,13 @@ public sealed record CubeView(uint ObjectId, uint Template, string? Zone, string
 }
 
 
+public sealed record ActiveBuff(uint EffectId, PlayerEffectKind? Kind, long? ExpiresAtMs);
+
 public sealed record RadarSnapshot(long NowMs, uint? SelfId, int? MapId, string? Zone, FixView? Self, RingView? Ring,
     List<float[]> Trail, List<CubeView> Cubes, List<string> Warnings, OrientationView Orientation, double FixFreshSeconds, long Frames)
 {
     public IReadOnlyList<Spot> PossibleSpots { get; init; } = [];
+    public IReadOnlyList<ActiveBuff> OwnBuffs { get; init; } = [];
     public bool RiftFilterActive { get; init; }
     public uint? SelectedTargetId { get; init; }
     public uint? SelectedTargetHp { get; init; }

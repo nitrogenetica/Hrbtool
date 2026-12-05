@@ -293,8 +293,42 @@ public sealed partial class SqliteRadarStore
                         lastActivityMs = r.GetInt64(6) });
                 }
             return new { hours = CombatBuckets(fromMs, untilMs), opponents, defense = CombatDefense(fromMs, untilMs),
-                healing };
+                attacks = CombatAttackBreakdown(fromMs, untilMs), healing };
         }
+    }
+
+    private List<object> CombatAttackBreakdown(long fromMs, long untilMs)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = $"""
+            WITH attacks AS (
+                SELECT json_extract(hit.value, '$.outgoing') AS outgoing,
+                    json_extract(hit.value, '$.critical') AS critical,
+                    json_extract(hit.value, '$.damage') AS damage,
+                    json_extract(hit.value, '$.result') AS result
+                FROM pvp_combat_fights AS fight, json_each(fight.detail, '$.hits') AS hit
+                WHERE fight.ended_ms >= $from AND fight.started_ms < $until
+                    AND json_extract(hit.value, '$.timeMs') >= $from
+                    AND json_extract(hit.value, '$.timeMs') < $until
+                    AND json_extract(hit.value, '$.outgoing') IN (0, 1)
+                    AND NOT ({LegacyHealSkill})
+            )
+            SELECT outgoing, result, COUNT(*),
+                SUM(CASE WHEN critical = 1 THEN 1 ELSE 0 END),
+                SUM(CASE WHEN critical = 1 OR (
+                    COALESCE(result, '') NOT IN ('Miss', 'Resist', 'Evade', 'Immune')
+                    AND (damage IS NULL OR damage > 0)
+                ) THEN 1 ELSE 0 END)
+            FROM attacks GROUP BY outgoing, result
+            """;
+        cmd.Parameters.AddWithValue("$from", fromMs);
+        cmd.Parameters.AddWithValue("$until", untilMs);
+        var attacks = new List<object>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            attacks.Add(new { outgoing = r.GetInt64(0) == 1, result = r.IsDBNull(1) ? null : r.GetString(1),
+                count = r.GetInt64(2), critical = r.GetInt64(3), landed = r.GetInt64(4) });
+        return attacks;
     }
 
     public object CombatHistory()

@@ -393,7 +393,7 @@ internal static class ArrowRenderer
 
     public static Size MeasureEnemy(float scale) => new((int)(EnemyWidth * scale), (int)(EnemyHeight * scale));
 
-    private static Lazy<Bitmap> SkillIcon(string name) => new(() =>
+    internal static Lazy<Bitmap> SkillIcon(string name) => new(() =>
     {
         using var stream = typeof(ArrowRenderer).Assembly.GetManifestResourceStream($"skill-icons/{name}.png")
             ?? throw new InvalidOperationException($"The embedded skill icon '{name}' is missing.");

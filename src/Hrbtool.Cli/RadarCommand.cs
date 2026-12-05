@@ -35,7 +35,7 @@ internal static class RadarCommand
 
     private static bool IsRiftMap(int mapId) => mapId is 1010 or 1110; // Verteron and Altgard
 
-    internal static bool IsRadarMap(int mapId) => mapId == AbyssMapId || IsRiftMap(mapId);
+    internal static bool IsRadarMap(int mapId) => mapId is AbyssMapId or RadarEngine.CapturedArenaMapId || IsRiftMap(mapId);
 
     /// <summary>Named event the live radar waits on; setting it closes the radar (see Program, "--quit").</summary>
     public const string QuitSignalName = @"Local\Aion2PvPRadar.Quit";

@@ -6,6 +6,7 @@ public enum PlayerAlertKind { Detected, DetectedXform, Xform, Defense }
 
 public sealed partial class RadarEngine
 {
+    public const int CapturedArenaMapId = 61;
     public event Action<PlayerIdentity, PlayerAlertKind, int?>? PlayerAlert;
 
     private readonly Dictionary<uint, TrackedPlayer> _players = new();
@@ -57,6 +58,8 @@ public sealed partial class RadarEngine
 
     private bool? IsEnemy(PlayerIdentity identity)
     {
+        if (MapId == CapturedArenaMapId && _players.GetValueOrDefault(identity.EntityId) is { ArenaOpponent: true })
+            return true;
         if (MapId == AbyssMatchup.MapId && _ownCombatServer is { } ownServer &&
             PlayerServer(identity) is { } server)
             return server != ownServer;
@@ -84,8 +87,9 @@ public sealed partial class RadarEngine
         public long FirstSeenMs { get; } = t;
         public long LastSeenMs { get; set; } = t;
         public bool DetectionReported { get; set; }
+        public bool ArenaOpponent { get; set; }
         public PositionFix? Position { get; set; }
-        public Dictionary<uint, (PlayerEffectKind Kind, long End)> Effects { get; } = new();
+        public Dictionary<uint, TrackedPlayerEffect> Effects { get; } = new();
 
         public bool HasEffect(PlayerEffectKind kind, long now) =>
             Effects.Values.Any(effect => effect.Kind == kind && effect.End > now);
@@ -405,7 +409,8 @@ public sealed partial class RadarEngine
             return;
         }
 
-        if (actor == target || contact is not { } player || IsEnemy(player.Identity) == false) return;
+        if (actor == target || contact is not { } player ||
+            MapId != CapturedArenaMapId && IsEnemy(player.Identity) == false) return;
 
         uint? damage;
         string? result = null;
@@ -425,6 +430,11 @@ public sealed partial class RadarEngine
         }
         else return;
 
+        if (MapId == CapturedArenaMapId && !player.ArenaOpponent)
+        {
+            player.ArenaOpponent = true;
+            ScheduleDetection(player, time);
+        }
         TrackCombat(actor == self ? target : actor, player, new(time, skill, actor == self, damage, hitType == 3, result), defended);
         if (actor == self && target == _selectedTargetId && result is not null && time >= _selectedTargetDefense.At)
             _selectedTargetDefense = (result, time);

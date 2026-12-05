@@ -30,6 +30,9 @@
   // Aion2Data's 1853 × 1531 artwork, calibrated against matching NPC spawns in map 20.
   const abyssMap = { width: 1853, height: 1531, offsetX: 863.93, offsetY: 725.72 };
   let currentRefresh = 0;
+  let loadingDay = false;
+  let loadingHistory = false;
+  let history;
   let currentOpponent = 0;
   let currentHeatmapRefresh = 0;
   let currentStatsRefresh = 0;
@@ -161,27 +164,92 @@
     })];
   }
 
+  function renderAttackBreakdown(entries, date) {
+    byId("combat-attack-breakdown").previousElementSibling.textContent = `PvP attack breakdown · ${dayLabel.format(date)}`;
+    const results = ["Block", "Perfect block", "Parry", "Resist", "Miss"];
+    const rate = (count, total) => total ? `${number.format(count)} (${percent.format(count / total)})` : "—";
+    const rows = [true, false].map((outgoing) => {
+      const direction = outgoing ? "Outgoing" : "Incoming";
+      const label = element("span");
+      label.append(directionIcon(outgoing, `${direction} attacks`), direction);
+      const attacks = entries.filter((entry) => entry.outgoing === outgoing);
+      const totals = { count: 0, critical: 0, landed: 0 };
+      const counts = new Map();
+      for (const { result, count, critical, landed } of attacks) {
+        totals.count += count;
+        totals.critical += critical;
+        totals.landed += landed;
+        counts.set(result, count);
+      }
+      return [label, number.format(totals.count), number.format(totals.landed),
+        rate(totals.critical, totals.landed), ...results.map((result) => rate(counts.get(result) ?? 0, totals.count))];
+    });
+    table(byId("combat-attack-breakdown"), ["Direction", "Attacks", "Landed", "Critical", ...results],
+      entries.length ? rows : [], "No recorded PvP attack details for this day.");
+  }
+
   let displayedDate;
 
+  function selectDay(value) {
+    if (!value) {
+      dayPicker.value = displayedDate ?? dateKey(new Date());
+      return;
+    }
+    dayPicker.value = value;
+    if (history) renderHistory();
+    refresh();
+  }
+
+  function renderHistory() {
+    const dailyDefense = defenseByPeriod(history.defense);
+    const days = new Map(history.days.map((entry) => [entry.period, entry]));
+    const dates = [...new Set([...days.keys(), ...dailyDefense.keys()])].sort().reverse();
+    table(byId("combat-days"), ["Day", "Net RP", "Kills / Deaths", "Incoming", ...defenseResults], dates.map((date) => {
+      const previousDay = new Date(date + "T00:00:00");
+      const label = dayLabel.format(previousDay);
+      previousDay.setDate(previousDay.getDate() - 1);
+      const control = button(label, () => selectDay(date));
+      if (date === dayPicker.value) control.setAttribute("aria-current", "date");
+      return [...rpRow(control, days.get(date)), ...defenseCells(dailyDefense.get(date), dailyDefense.get(dateKey(previousDay)))];
+    }), "No recorded RP changes or outcomes.");
+  }
+
+  async function refreshHistory() {
+    if (loadingHistory) return;
+    loadingHistory = true;
+    try {
+      history = await json("/api/combat/history");
+      renderHistory();
+    } catch (error) {
+      console.error("Could not load daily history.", error);
+    } finally {
+      loadingHistory = false;
+    }
+  }
+
   async function refresh() {
-    const request = ++currentRefresh;
     const value = dayPicker.value;
-    if (!value) return;
+    if (!value || !dayPicker.validity.valid) return;
+    if (loadingDay && displayedDate === value) return;
+    const request = ++currentRefresh;
+    loadingDay = true;
     if (displayedDate !== value) {
       displayedDate = value;
       currentOpponent++;
       detail.hidden = true;
       opponents = [];
       renderOpponents();
+      status.textContent = `Loading ${value}…`;
+      for (const id of ["combat-attack-breakdown", "combat-hours", "combat-healing"])
+        byId(id).replaceChildren();
     }
     const start = new Date(value + "T00:00:00");
     const end = new Date(start);
     end.setDate(end.getDate() + 1);
     try {
-      const [history, day] = await Promise.all([
-        json("/api/combat/history"), json("/api/combat/day", { fromMs: start.getTime(), untilMs: end.getTime() }),
-      ]);
+      const day = await json("/api/combat/day", { fromMs: start.getTime(), untilMs: end.getTime() });
       if (request !== currentRefresh) return;
+      renderAttackBreakdown(day.attacks ?? [], start);
       const healing = day.healing ?? [];
       table(byId("combat-healing"), ["Time", "Direction", "Player", "Skill", "HP"], healing.map((heal) => {
         const self = heal.player === "Self";
@@ -189,21 +257,12 @@
         return [timelineTime.format(heal.timeMs), directionIcon(heal.outgoing, label, self),
           heal.player ?? "Unknown player", skillCell(heal.skillId, healingSkills), number.format(heal.amount)];
       }), "No recorded direct healing.");
-      const dailyDefense = defenseByPeriod(history.defense);
-      const days = new Map(history.days.map((entry) => [entry.period, entry]));
-      const dates = [...new Set([...days.keys(), ...dailyDefense.keys()])].sort().reverse();
-      const summary = days.get(value);
+      const summary = day.hours.reduce((total, entry) => ({
+        kills: total.kills + entry.kills, deaths: total.deaths + entry.deaths, netRp: total.netRp + entry.netRp
+      }), { kills: 0, deaths: 0, netRp: 0 });
       status.textContent = `${value} · ${summary?.kills ?? 0} kills · ${summary?.deaths ?? 0} deaths · ${rp(summary?.netRp ?? 0)} net RP`;
       const outcomesHeading = "Kills / Deaths";
       const defenseHeadings = ["Incoming", ...defenseResults];
-      table(byId("combat-days"), ["Day", "Net RP", outcomesHeading, ...defenseHeadings], dates.map((date) => {
-        const previousDay = new Date(date + "T00:00:00");
-        const label = dayLabel.format(previousDay);
-        previousDay.setDate(previousDay.getDate() - 1);
-        const control = button(label, () => { dayPicker.value = date; refresh(); });
-        if (date === value) control.setAttribute("aria-current", "date");
-        return [...rpRow(control, days.get(date)), ...defenseCells(dailyDefense.get(date), dailyDefense.get(dateKey(previousDay)))];
-      }), "No recorded RP changes or outcomes.");
       const buckets = new Map(day.hours.map((entry) => [Number(entry.period), entry]));
       const hours = [];
       const hourlyDefense = defenseByPeriod(day.defense);
@@ -227,7 +286,9 @@
     } catch (error) {
       if (request !== currentRefresh) return;
       console.error("Could not load combat history.", error);
-      status.textContent = "Could not load combat history.";
+      status.textContent = `Could not load ${value}.`;
+    } finally {
+      if (request === currentRefresh) loadingDay = false;
     }
   }
 
@@ -622,7 +683,14 @@
       ranks.map((rank) => [rank.symbol, rank.rank, rank.verified ? "Confirmed in-game" : "Not yet cross-checked"]), "");
   }).catch(() => { byId("rank-legend").textContent = "Rank list unavailable."; });
   dayPicker.value = dateKey(new Date());
-  dayPicker.addEventListener("change", refresh);
+  dayPicker.addEventListener("change", () => selectDay(dayPicker.value));
+  for (const [id, offset] of [["combat-day-previous", -1], ["combat-day-next", 1]]) {
+    byId(id).addEventListener("click", () => {
+      const date = new Date((dayPicker.value || displayedDate || dateKey(new Date())) + "T00:00:00");
+      date.setDate(date.getDate() + offset);
+      selectDay(dateKey(date));
+    });
+  }
   for (const id of ["combat-opponents-toggle", "combat-healing-toggle", "combat-hours-toggle", "combat-opponent-stats-toggle"]) {
     const toggle = byId(id);
     const panel = byId(toggle.getAttribute("aria-controls"));
@@ -652,6 +720,7 @@
     }
     if (page === "journal") {
       refresh();
+      refreshHistory();
     } else {
       if (!mapImage.src) mapImage.src = "https://aion2data.com/game/maps/chaotic-lower-reshanta.webp";
       drawHeatmap();
@@ -662,7 +731,10 @@
   selectPage();
   setInterval(() => {
     if (document.hidden) return;
-    if (!journalPage.hidden) refresh();
+    if (!journalPage.hidden) {
+      refresh();
+      refreshHistory();
+    }
     if (!heatmapPage.hidden) refreshHeatmap();
   }, 15000);
 })();

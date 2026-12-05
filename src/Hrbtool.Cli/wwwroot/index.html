@@ -17,11 +17,22 @@
   <section id="journal-page" class="combat-journal" aria-labelledby="journal-title">
     <header class="journal-heading">
       <h2 id="journal-title">PvP journal</h2>
-      <label>Day <input id="combat-date" type="date" lang="en-US"></label>
+      <div>
+        <button type="button" id="combat-day-previous" aria-label="Previous day" title="Previous day">←</button>
+        <label>Day <input id="combat-date" type="date" lang="en-US" required></label>
+        <button type="button" id="combat-day-next" aria-label="Next day" title="Next day">→</button>
+      </div>
       <button type="button" id="combat-hours-toggle" aria-expanded="false" aria-controls="combat-hours-panel">Hourly breakdown</button>
       <button type="button" id="combat-opponent-stats-toggle" aria-expanded="false" aria-controls="combat-opponent-stats-panel">All-time opponents</button>
     </header>
     <p id="combat-status" class="empty" role="status"></p>
+    <div class="combat-panels">
+      <section>
+        <h3>PvP attack breakdown on selected day</h3>
+        <div id="combat-attack-breakdown" class="rp-history"></div>
+        <p class="empty">Critical rates use landed hits. Defense rates use all recorded attacks in that direction. Evade and Immune are unavailable.</p>
+      </section>
+    </div>
     <div class="combat-panels">
       <section>
         <h3>Daily history</h3>
@@ -77,6 +88,6 @@
       <button id="heatmap-copy" type="button" hidden>Copy coordinates</button>
     </div>
   </section>
-  <script src="combat.js?v=2.0.24"></script>
+  <script src="combat.js?v=2.0.45"></script>
 </body>
 </html>
