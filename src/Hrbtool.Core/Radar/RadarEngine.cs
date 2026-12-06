@@ -117,7 +117,7 @@ public sealed partial class RadarEngine
 
     public int CubeKeysRequired(uint template)
     {
-        lock (_gate) return TemplateFor(template)?.IsLarge == true ? 5 : 1;
+        lock (_gate) return CubeKeyInventory.Required(TemplateFor(template)?.IsLarge == true);
     }
 
     public bool HasCubeKeys(int required)
@@ -687,6 +687,7 @@ public sealed partial class RadarEngine
                 Frames)
             {
                 Players = players,
+                CubeKeyCount = _cubeKeys.Count,
                 OwnBuffs = _ownEffects.Values.Where(effect => effect.End > now)
                     .GroupBy(effect => (effect.Kind, Id: effect.Kind is null ? effect.Id : 0))
                     .Select(group => group.MaxBy(effect => effect.End))
@@ -753,6 +754,12 @@ public sealed record ActiveBuff(uint EffectId, PlayerEffectKind? Kind, long? Exp
 public sealed record RadarSnapshot(long NowMs, uint? SelfId, int? MapId, string? Zone, FixView? Self, RingView? Ring,
     List<float[]> Trail, List<CubeView> Cubes, List<string> Warnings, OrientationView Orientation, double FixFreshSeconds, long Frames)
 {
+    public int CubeKeyCount { get; init; }
+
+    public IEnumerable<CubeView> OpenableCubes() => Cubes.Where(cube =>
+        cube.Status is nameof(CubeStatus.Visible) or nameof(CubeStatus.Opening) &&
+        CubeKeyCount >= CubeKeyInventory.Required(cube.IsLarge));
+
     public IReadOnlyList<Spot> PossibleSpots { get; init; } = [];
     public IReadOnlyList<ActiveBuff> OwnBuffs { get; init; } = [];
     public bool RiftFilterActive { get; init; }

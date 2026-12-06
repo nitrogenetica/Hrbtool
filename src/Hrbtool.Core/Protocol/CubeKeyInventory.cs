@@ -15,6 +15,8 @@ internal sealed class CubeKeyInventory
 
     public int Count => _stacks.Values.Sum();
 
+    public static int Required(bool isLarge) => isLarge ? 5 : 1;
+
     public void Clear() => _stacks.Clear();
 
     private static bool IsCubeKey(uint itemId) =>

@@ -348,9 +348,8 @@ internal static class ArrowRenderer
 
     public static void RenderCube(Graphics g, float scale, RadarSnapshot? snapshot, double? yaw, bool preview)
     {
-        var cube = snapshot?.Cubes
-            .Where(c => c.Status is nameof(CubeStatus.Visible) or nameof(CubeStatus.Opening) &&
-                c.Bearing.HasValue && c.DistanceM.HasValue)
+        var cube = snapshot?.OpenableCubes()
+            .Where(c => c.Bearing.HasValue && c.DistanceM.HasValue)
             .MinBy(c => c.DistanceM);
         if (!preview && cube is null) return;
         g.ScaleTransform(scale, scale);

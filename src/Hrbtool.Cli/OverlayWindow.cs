@@ -928,8 +928,9 @@ internal static class OverlayRenderer
         using (var meBrush = new SolidBrush(me.AgeMs <= s.FixFreshSeconds * 1000 ? Palette.Me : Color.FromArgb(130, Palette.Me)))
             g.FillEllipse(meBrush, cx - 4.5f, cy - 4.5f, 9, 9);
 
-        using (var spawnBrush = new SolidBrush(Color.FromArgb(105, 125, 153, 175)))
+        if (s.CubeKeyCount > 0)
         {
+            using var spawnBrush = new SolidBrush(Color.FromArgb(105, 125, 153, 175));
             foreach (var spot in s.PossibleSpots)
             {
                 if (s.Zone is null || !string.Equals(s.Zone, spot.Zone, StringComparison.OrdinalIgnoreCase)) continue;
@@ -939,8 +940,7 @@ internal static class OverlayRenderer
             }
         }
 
-        var cubePoints = s.Cubes
-            .Where(c => c.Status is nameof(CubeStatus.Visible) or nameof(CubeStatus.Opening))
+        var cubePoints = s.OpenableCubes()
             .Select(c => (Point: ToScreen(c.X, c.Y), Cube: c))
             .OrderBy(point => Math.Pow(point.Point.X - cx, 2) + Math.Pow(point.Point.Y - cy, 2))
             .ToArray();
