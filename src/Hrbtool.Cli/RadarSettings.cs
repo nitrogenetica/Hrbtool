@@ -54,6 +54,7 @@ internal sealed class RadarSettings
     public bool AutoRiftFilter { get; set; } = true;
     public bool ShowOnlyOfficers { get; set; } = true;
     public bool ShowCubeArrow { get; set; } = true;
+    public bool RequireCubeKeys { get; set; } = true;
     public System.Drawing.Point? CubeArrowCentre { get; set; }
     public bool TargetHpEnabled { get; set; } = true;
     // Keep the existing settings key for the all-maps option.

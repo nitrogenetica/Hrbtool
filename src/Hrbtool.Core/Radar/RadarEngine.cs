@@ -689,7 +689,12 @@ public sealed partial class RadarEngine
                 Players = players,
                 CubeKeyCount = _cubeKeys.Count,
                 OwnBuffs = _ownEffects.Values.Where(effect => effect.End > now)
-                    .GroupBy(effect => (effect.Kind, Id: effect.Kind is null ? effect.Id : 0))
+                    .GroupBy(effect =>
+                    {
+                        if (effect.Kind is not null) return (effect.Kind, 0u);
+                        var toggle = PlayerEffects.ToggleSkill(effect.Id);
+                        return (effect.Kind, toggle != 0 ? toggle : effect.Id);
+                    })
                     .Select(group => group.MaxBy(effect => effect.End))
                     .OrderBy(effect => effect.Kind is null)
                     .ThenBy(effect => effect.Id)
@@ -749,16 +754,18 @@ public sealed record CubeView(uint ObjectId, uint Template, string? Zone, string
 public sealed record ActiveBuff(uint EffectId, PlayerEffectKind? Kind, long? ExpiresAtMs)
 {
     public uint SkillId { get; init; }
+    public bool IsToggle => PlayerEffects.ToggleSkill(EffectId) != 0;
 }
 
 public sealed record RadarSnapshot(long NowMs, uint? SelfId, int? MapId, string? Zone, FixView? Self, RingView? Ring,
     List<float[]> Trail, List<CubeView> Cubes, List<string> Warnings, OrientationView Orientation, double FixFreshSeconds, long Frames)
 {
     public int CubeKeyCount { get; init; }
+    public bool RequireCubeKeys { get; init; } = true;
 
     public IEnumerable<CubeView> OpenableCubes() => Cubes.Where(cube =>
         cube.Status is nameof(CubeStatus.Visible) or nameof(CubeStatus.Opening) &&
-        CubeKeyCount >= CubeKeyInventory.Required(cube.IsLarge));
+        (!RequireCubeKeys || CubeKeyCount >= CubeKeyInventory.Required(cube.IsLarge)));
 
     public IReadOnlyList<Spot> PossibleSpots { get; init; } = [];
     public IReadOnlyList<ActiveBuff> OwnBuffs { get; init; } = [];

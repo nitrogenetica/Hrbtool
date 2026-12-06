@@ -49,7 +49,7 @@ internal sealed class BuffOverlayWindow : Form
 
     private readonly RadarSettings _settings;
     private readonly bool _controlWarnings;
-    private (uint EffectId, PlayerEffectKind? Kind, uint SkillId, long? Seconds)[] _previous = [];
+    private (uint EffectId, PlayerEffectKind? Kind, uint SkillId, bool IsToggle, long? Seconds)[] _previous = [];
     private float _previousScale;
     private bool _waitingForCharacter;
     private int _previousColumns;
@@ -134,7 +134,8 @@ internal sealed class BuffOverlayWindow : Form
         var area = (savedScreen ?? Screen.FromRectangle(anchor)).WorkingArea;
         var buffs = snapshot.OwnBuffs
             .Where(buff => (PlayerControlEffects.Name(buff.EffectId) is not null) == _controlWarnings)
-            .Select(buff => (buff.EffectId, buff.Kind, buff.SkillId, Seconds: (buff.ExpiresAtMs - snapshot.NowMs + 999) / 1000))
+            .Select(buff => (buff.EffectId, buff.Kind, buff.SkillId, buff.IsToggle,
+                Seconds: buff.IsToggle ? null : (buff.ExpiresAtMs - snapshot.NowMs + 999) / 1000))
             .ToArray();
         var count = buffs.Length;
         var tileWidth = _controlWarnings ? 84 : TileSize;
@@ -185,7 +186,7 @@ internal sealed class BuffOverlayWindow : Form
         }
         for (var i = 0; i < buffs.Length; i++)
         {
-            var (id, kind, skillId, seconds) = buffs[i];
+            var (id, kind, skillId, isToggle, seconds) = buffs[i];
             var x = i % columns * (tileWidth + Gap);
             var y = i / columns * (TileSize + Gap);
             var control = PlayerControlEffects.Name(id);
@@ -214,8 +215,11 @@ internal sealed class BuffOverlayWindow : Form
                 g.DrawString(label, labelFont, Brushes.White, new RectangleF(x, y + 2, TileSize, 20), centered);
             }
             g.DrawRectangle(border, x + .5f, y + .5f, tileWidth - 1, TileSize - 1);
-            g.FillRectangle(shade, x + 1, y + 43, tileWidth - 2, 20);
-            g.DrawString(FormatTime(seconds), timerFont, Brushes.White, new RectangleF(x, y + 43, tileWidth, 20), centered);
+            if (!isToggle)
+            {
+                g.FillRectangle(shade, x + 1, y + 43, tileWidth - 2, 20);
+                g.DrawString(FormatTime(seconds), timerFont, Brushes.White, new RectangleF(x, y + 43, tileWidth, 20), centered);
+            }
         }
 
         OverlayWindow.PresentLayeredFrame(Handle, frame, location);

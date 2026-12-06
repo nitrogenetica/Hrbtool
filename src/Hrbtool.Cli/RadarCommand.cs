@@ -366,7 +366,8 @@ internal static class RadarCommand
         {
             var required = engine.CubeKeysRequired(cube.Template);
             if (cube.Status == CubeStatus.Visible && beep && settings.CubeSoundEnabled &&
-                MapAllowsRadar(engine.MapId.GetValueOrDefault()) && engine.HasCubeKeys(required))
+                MapAllowsRadar(engine.MapId.GetValueOrDefault()) &&
+                (!settings.RequireCubeKeys || engine.HasCubeKeys(required)))
                 Interlocked.Or(ref cubeAlertPending, required == 5 ? 2 : 1);
         };
         if (beep) CubeSound.Prepare(); // listed in the Windows volume mixer before the first cube
@@ -537,7 +538,7 @@ internal static class RadarCommand
             }
             var pendingCubeAlerts = Interlocked.Exchange(ref cubeAlertPending, 0);
             if (pendingCubeAlerts != 0 && settings.CubeSoundEnabled &&
-                engine.HasCubeKeys((pendingCubeAlerts & 1) != 0 ? 1 : 5))
+                (!settings.RequireCubeKeys || engine.HasCubeKeys((pendingCubeAlerts & 1) != 0 ? 1 : 5)))
                 PlayCubeChime();
             if (now >= nextSpotRefresh)
             {
@@ -557,7 +558,7 @@ internal static class RadarCommand
                 maxSnapshotWork = 0;
                 maxSnapshotGap = 0;
             }
-            return snapshot with { PossibleSpots = knownSpots };
+            return snapshot with { PossibleSpots = knownSpots, RequireCubeKeys = settings.RequireCubeKeys };
         }
 
         var showOverlay = !a.Contains("--no-overlay");
@@ -626,7 +627,8 @@ internal static class RadarCommand
                 Log(replayState + " · press q + Enter to quit");
                 if (overlayPng is not null)
                 {
-                    OverlayRenderer.SavePng(overlayPng, engine.Snapshot(), settings.OverlayRangeM);
+                    OverlayRenderer.SavePng(overlayPng, engine.Snapshot() with { RequireCubeKeys = settings.RequireCubeKeys },
+                        settings.OverlayRangeM);
                     Log($"overlay frame: {overlayPng}");
                 }
                 hub.Kick();

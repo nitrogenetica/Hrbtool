@@ -928,7 +928,7 @@ internal static class OverlayRenderer
         using (var meBrush = new SolidBrush(me.AgeMs <= s.FixFreshSeconds * 1000 ? Palette.Me : Color.FromArgb(130, Palette.Me)))
             g.FillEllipse(meBrush, cx - 4.5f, cy - 4.5f, 9, 9);
 
-        if (s.CubeKeyCount > 0)
+        if (!s.RequireCubeKeys || s.CubeKeyCount > 0)
         {
             using var spawnBrush = new SolidBrush(Color.FromArgb(105, 125, 153, 175));
             foreach (var spot in s.PossibleSpots)

@@ -23,6 +23,12 @@ internal static class PlayerEffects
     private const long Earliest = 1_704_067_200_000;
     internal const long Never = 4_102_412_400_000;
 
+    // These toggles have an activation effect (...01) and a short, refreshed aura (...11).
+    internal static uint ToggleSkill(uint effectId) =>
+        effectId / 100_000 is 1741 or 1816 or 1819 && effectId % 100 is 1 or 11
+            ? effectId / 100_000 * 10_000
+            : 0;
+
     private static PlayerEffectKind? Kind(uint id) => id switch
     {
         45001001 or 45002001 or 45003001 or 45003501 or 45004001 or 45005001 or
@@ -120,7 +126,7 @@ internal static class PlayerEffects
         if (body.Length - at == tail)
         {
             var kind = Kind(effect);
-            if (kind is not null || includeUnknown && (end != Never || PlayerControlEffects.Name(effect) is not null))
+            if (kind is not null || includeUnknown && ShowOwnEffect(effect, end))
             {
                 if (skillId == 0 && active.TryGetValue(key, out var previous) && previous.Id == effect)
                     skillId = previous.SkillId;
@@ -152,16 +158,25 @@ internal static class PlayerEffects
                             continue;
                         var effects = new Dictionary<uint, TrackedPlayerEffect>(path.Effects);
                         var kind = Kind(effect);
-                        if (kind is not null || includeUnknown && (end != Never || PlayerControlEffects.Name(effect) is not null))
+                        if (kind is not null || includeUnknown && ShowOwnEffect(effect, end))
                             effects[key] = new(effect, kind, end, skillId);
                         next.Add((after, effects));
                     }
                 }
                 paths = next;
             }
-            if (paths.Count != 1 || paths[0].Effects.Count == 0) continue;
-            foreach (var (key, effect) in paths[0].Effects) active[key] = effect;
+            if (paths.Count != 1) continue;
+            var listed = paths[0].Effects;
+            if (includeUnknown)
+                foreach (var key in active.Where(pair => ToggleSkill(pair.Value.Id) != 0 && !listed.ContainsKey(pair.Key))
+                             .Select(pair => pair.Key).ToArray())
+                    active.Remove(key);
+            if (listed.Count == 0 && !includeUnknown) continue;
+            foreach (var (key, effect) in listed) active[key] = effect;
             return;
         }
     }
+
+    private static bool ShowOwnEffect(uint effect, long end) =>
+        end != Never || ToggleSkill(effect) != 0 || PlayerControlEffects.Name(effect) is not null;
 }

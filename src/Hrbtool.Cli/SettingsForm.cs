@@ -430,6 +430,9 @@ internal sealed class SettingsForm : Form
         var resetCube = Btn("Reset cube arrow position");
         resetCube.Click += (_, _) => resetCubeArrow?.Invoke();
         Full(Flow(cubeArrow, resetCube));
+        var requireCubeKeys = Check("Only signal cubes when enough keys are in the inventory", settings.RequireCubeKeys);
+        requireCubeKeys.CheckedChanged += (_, _) => { settings.RequireCubeKeys = requireCubeKeys.Checked; Save(); };
+        Full(requireCubeKeys);
 
         var enemyStats = Check("Show Target HP", settings.TargetHpEnabled);
         TargetStatsChanged = enabled => enemyStats.Checked = enabled;
