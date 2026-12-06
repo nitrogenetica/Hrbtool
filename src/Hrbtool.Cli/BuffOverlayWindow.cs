@@ -31,8 +31,11 @@ internal sealed class BuffOverlayWindow : Form
         [20112011] = ArrowRenderer.SkillIcon("effect-20112011"), // Mana Potion
         [21634091] = ArrowRenderer.SkillIcon("effect-21634091"), // Dark Dragon's Seafood Pasta
         [22101031] = ArrowRenderer.SkillIcon("effect-22101031"), // Speed Scroll
+        [22101041] = ArrowRenderer.SkillIcon("effect-22101031"), // Speed Scroll variant
+        [22101051] = ArrowRenderer.SkillIcon("effect-22101061"), // Courage Scroll
         [22101061] = ArrowRenderer.SkillIcon("effect-22101061"), // Superior Courage Scroll
         [22104011] = ArrowRenderer.SkillIcon("effect-22104011"), // Battle Enhance Scroll
+        [22104021] = ArrowRenderer.SkillIcon("effect-22104031"), // Benediction Scroll
         [22104031] = ArrowRenderer.SkillIcon("effect-22104031"), // Superior Benediction Scroll
         [22121011] = ArrowRenderer.SkillIcon("effect-22121011")  // Status Effect Resist Scroll
     };
@@ -46,7 +49,7 @@ internal sealed class BuffOverlayWindow : Form
 
     private readonly RadarSettings _settings;
     private readonly bool _controlWarnings;
-    private (uint EffectId, PlayerEffectKind? Kind, long? Seconds)[] _previous = [];
+    private (uint EffectId, PlayerEffectKind? Kind, uint SkillId, long? Seconds)[] _previous = [];
     private float _previousScale;
     private bool _waitingForCharacter;
     private int _previousColumns;
@@ -131,7 +134,7 @@ internal sealed class BuffOverlayWindow : Form
         var area = (savedScreen ?? Screen.FromRectangle(anchor)).WorkingArea;
         var buffs = snapshot.OwnBuffs
             .Where(buff => (PlayerControlEffects.Name(buff.EffectId) is not null) == _controlWarnings)
-            .Select(buff => (buff.EffectId, buff.Kind, Seconds: (buff.ExpiresAtMs - snapshot.NowMs + 999) / 1000))
+            .Select(buff => (buff.EffectId, buff.Kind, buff.SkillId, Seconds: (buff.ExpiresAtMs - snapshot.NowMs + 999) / 1000))
             .ToArray();
         var count = buffs.Length;
         var tileWidth = _controlWarnings ? 84 : TileSize;
@@ -182,7 +185,7 @@ internal sealed class BuffOverlayWindow : Form
         }
         for (var i = 0; i < buffs.Length; i++)
         {
-            var (id, kind, seconds) = buffs[i];
+            var (id, kind, skillId, seconds) = buffs[i];
             var x = i % columns * (tileWidth + Gap);
             var y = i / columns * (TileSize + Gap);
             var control = PlayerControlEffects.Name(id);
@@ -193,15 +196,21 @@ internal sealed class BuffOverlayWindow : Form
                     g.DrawImage(controlIcon.Value, x + (tileWidth - 36) / 2, y + 13, 36, 36);
                 g.DrawString(control, labelFont, Brushes.White, new RectangleF(x, y, tileWidth, 15), centered);
             }
+            else if (kind == PlayerEffectKind.Transform)
+            {
+                g.FillRectangle(shade, x, y, TileSize, TileSize);
+                DrawTransformIcon(g, x, y);
+                g.DrawString("XFORM", labelFont, Brushes.White, new RectangleF(x, y + 31, TileSize, 12), centered);
+            }
             else if (ConsumableIcons.TryGetValue(id, out var icon) ||
                 kind is { } known && Icons.TryGetValue(known, out icon))
                 g.DrawImage(icon.Value, x, y, TileSize, TileSize);
-            else if (FindClassSkillIcon(id) is { } skillIcon)
+            else if ((FindClassSkillIcon(skillId) ?? FindClassSkillIcon(id / 10)) is { } skillIcon)
                 g.DrawImage(skillIcon, x, y, TileSize, TileSize);
             else
             {
                 g.FillRectangle(shade, x, y, TileSize, TileSize);
-                var label = kind?.ToString() ?? "Effect";
+                var label = kind?.ToString() ?? $"#{id}";
                 g.DrawString(label, labelFont, Brushes.White, new RectangleF(x, y + 2, TileSize, 20), centered);
             }
             g.DrawRectangle(border, x + .5f, y + .5f, tileWidth - 1, TileSize - 1);
@@ -213,17 +222,31 @@ internal sealed class BuffOverlayWindow : Form
         if (!Visible) Show();
     }
 
-    private static Bitmap? FindClassSkillIcon(uint effectId)
+    private static void DrawTransformIcon(Graphics g, int x, int y)
     {
-        if (effectId is < 100_000_000 or >= 190_000_000) return null;
-        // Class skill effects share the four-digit skill family, e.g. 174200401 -> 17420000.
-        var skillId = effectId / 100_000 * 10_000;
+        using var arrow = new Pen(Color.Gold, 2);
+        var centerX = x + TileSize / 2;
+        var centerY = y + 18;
+        foreach (var (dx, dy) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) })
+        {
+            var tipX = centerX + dx * 11;
+            var tipY = centerY + dy * 11;
+            g.DrawLine(arrow, centerX + dx * 4, centerY + dy * 4, tipX, tipY);
+            g.DrawLine(arrow, tipX - dx * 6, tipY, tipX, tipY);
+            g.DrawLine(arrow, tipX, tipY - dy * 6, tipX, tipY);
+        }
+    }
+
+    private static Bitmap? FindClassSkillIcon(uint skillId)
+    {
+        if (skillId is < 10_000_000 or >= 19_000_000) return null;
         if (ClassSkillIcons.TryGetValue(skillId, out var cached)) return cached;
 
         using var resource = typeof(BuffOverlayWindow).Assembly.GetManifestResourceStream("skill-icons/skill-catalog.zip")
             ?? throw new InvalidOperationException("The embedded class skill icon catalog is missing.");
         using var catalog = new ZipArchive(resource, ZipArchiveMode.Read);
-        var entry = catalog.GetEntry($"{skillId}.png");
+        var familyId = skillId / 10_000 * 10_000;
+        var entry = catalog.GetEntry($"{skillId}.png") ?? catalog.GetEntry($"{familyId}.png");
         Bitmap? icon = null;
         if (entry is not null)
         {

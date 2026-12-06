@@ -212,6 +212,11 @@ internal static class RadarCommand
                 mapFlow = f;
                 Log($"Resumed map {zoneResume.MapId} on the existing game stream");
             }
+            if (lastFlow is not null && lastFlow != f)
+            {
+                engine.ClearCubeKeyInventory();
+                Interlocked.Exchange(ref cubeAlertPending, 0);
+            }
             lastFlow = f;
             lastLiveFrameMs = f.TimeMs;
             var previousMap = engine.MapId;
@@ -359,9 +364,10 @@ internal static class RadarCommand
 
         engine.CubeAppeared += cube =>
         {
+            var required = engine.CubeKeysRequired(cube.Template);
             if (cube.Status == CubeStatus.Visible && beep && settings.CubeSoundEnabled &&
-                MapAllowsRadar(engine.MapId.GetValueOrDefault()))
-                Interlocked.Exchange(ref cubeAlertPending, 1);
+                MapAllowsRadar(engine.MapId.GetValueOrDefault()) && engine.HasCubeKeys(required))
+                Interlocked.Or(ref cubeAlertPending, required == 5 ? 2 : 1);
         };
         if (beep) CubeSound.Prepare(); // listed in the Windows volume mixer before the first cube
 
@@ -529,7 +535,9 @@ internal static class RadarCommand
                 }
                 snapshot = snapshot with { TodayCombat = todayCombat };
             }
-            if (Interlocked.Exchange(ref cubeAlertPending, 0) != 0 && settings.CubeSoundEnabled)
+            var pendingCubeAlerts = Interlocked.Exchange(ref cubeAlertPending, 0);
+            if (pendingCubeAlerts != 0 && settings.CubeSoundEnabled &&
+                engine.HasCubeKeys((pendingCubeAlerts & 1) != 0 ? 1 : 5))
                 PlayCubeChime();
             if (now >= nextSpotRefresh)
             {

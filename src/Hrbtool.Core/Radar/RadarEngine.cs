@@ -58,6 +58,7 @@ public sealed partial class RadarEngine
     private readonly Dictionary<uint, CubeTemplate> _templates;
     private readonly Dictionary<uint, ObjectInfo> _objects = new();
     private readonly Dictionary<uint, CubeState> _cubes = new();
+    private readonly CubeKeyInventory _cubeKeys = new();
     private readonly Dictionary<uint, long> _goneDeadline = new();
     private readonly Queue<(uint Id, int Weight)> _votes = new();
     private readonly Dictionary<uint, (PositionFix Fix, long T)> _lastFixByEntity = new();
@@ -108,6 +109,21 @@ public sealed partial class RadarEngine
     public event Action<CubeState>? CubeAppeared;
     public event Action<CubeState>? CubeChanged;
     public event Action<CubeTemplate>? TemplateLearned;
+
+    public void ClearCubeKeyInventory()
+    {
+        lock (_gate) _cubeKeys.Clear();
+    }
+
+    public int CubeKeysRequired(uint template)
+    {
+        lock (_gate) return TemplateFor(template)?.IsLarge == true ? 5 : 1;
+    }
+
+    public bool HasCubeKeys(int required)
+    {
+        lock (_gate) return _cubeKeys.Count >= required;
+    }
 
     public uint? SelfId { get; private set; }
     public PositionFix? SelfFix { get; private set; }
@@ -171,6 +187,7 @@ public sealed partial class RadarEngine
             Frames++;
             if (_startMs == 0) _startMs = t;
             LastPacketMs = Math.Max(LastPacketMs, t);
+            _cubeKeys.Apply(opcode, body);
 
             if (_cfg.SelfIdOpcodes.Contains(opcode) && FirstVarint(body) is { } voter) Vote(voter, 2);
             var knownOpcode = _cfg.Opcodes.TryGetValue(opcode, out var kind);
@@ -675,7 +692,8 @@ public sealed partial class RadarEngine
                     .Select(group => group.MaxBy(effect => effect.End))
                     .OrderBy(effect => effect.Kind is null)
                     .ThenBy(effect => effect.Id)
-                    .Select(effect => new ActiveBuff(effect.Id, effect.Kind, effect.End == PlayerEffects.Never ? null : effect.End))
+                    .Select(effect => new ActiveBuff(effect.Id, effect.Kind,
+                        effect.End == PlayerEffects.Never ? null : effect.End) { SkillId = effect.SkillId })
                     .ToArray(),
                 SelectedTargetPlayer = selectedPlayer,
                 SelectedTargetProtection = PlayerEffects.ActiveProtection(selectedEffects, now),
@@ -727,7 +745,10 @@ public sealed record CubeView(uint ObjectId, uint Template, string? Zone, string
 }
 
 
-public sealed record ActiveBuff(uint EffectId, PlayerEffectKind? Kind, long? ExpiresAtMs);
+public sealed record ActiveBuff(uint EffectId, PlayerEffectKind? Kind, long? ExpiresAtMs)
+{
+    public uint SkillId { get; init; }
+}
 
 public sealed record RadarSnapshot(long NowMs, uint? SelfId, int? MapId, string? Zone, FixView? Self, RingView? Ring,
     List<float[]> Trail, List<CubeView> Cubes, List<string> Warnings, OrientationView Orientation, double FixFreshSeconds, long Frames)

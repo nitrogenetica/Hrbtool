@@ -15,14 +15,13 @@ public static class PlayerControlEffects
     };
 }
 
-internal readonly record struct TrackedPlayerEffect(uint Id, PlayerEffectKind? Kind, long End);
+internal readonly record struct TrackedPlayerEffect(uint Id, PlayerEffectKind? Kind, long End, uint SkillId = 0);
 
 internal static class PlayerEffects
 // Wire layouts adapted from A2Tools/Daevalog abnormal.rs (GPL-3.0), commit 537452fbac9fc1db1e46e0b06d42015594fa9f25
 {
     private const long Earliest = 1_704_067_200_000;
     internal const long Never = 4_102_412_400_000;
-    private const long MinimumUnidentifiedDurationMs = 3_000;
 
     private static PlayerEffectKind? Kind(uint id) => id switch
     {
@@ -43,7 +42,7 @@ internal static class PlayerEffects
         TargetProtection? active = null;
         var latestEnd = now;
         var bestPriority = -1;
-        foreach (var (_, kind, end) in effects)
+        foreach (var (_, kind, end, _) in effects)
         {
             var protection = kind switch
             {
@@ -66,16 +65,16 @@ internal static class PlayerEffects
     }
 
     private static bool Entry(ReadOnlySpan<byte> body, ref int at, bool listed,
-        out uint instance, out uint effect, out long end, out long duration)
+        out uint instance, out uint effect, out long end, out uint skillId, out byte flags)
     {
-        instance = effect = 0;
-        end = duration = 0;
-        if (!Wire.TryU8(body, ref at, out var flags) ||
+        instance = effect = skillId = 0;
+        end = 0;
+        if (!Wire.TryU8(body, ref at, out flags) ||
             (listed && flags is not (0x10 or 0x11 or 0x13)) ||
             !Wire.TryVarint(body, ref at, out instance) || at + 20 > body.Length)
             return false;
         effect = Wire.U32(body, at);
-        duration = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body[(at + 4)..]);
+        var duration = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body[(at + 4)..]);
         end = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(body[(at + 12)..]);
         at += 20;
         if (effect is 0 or > 1_000_000_000 ||
@@ -83,8 +82,12 @@ internal static class PlayerEffects
               duration is >= 0 and <= 34_560_000_000 && end is >= Earliest and < Never && end - duration >= Earliest))
             return false;
         if ((!listed || (flags & 1) != 0) && !Wire.TryVarint(body, ref at, out _)) return false;
-        at += (flags & 2) != 0 ? 5 : 1;
-        return at <= body.Length;
+        if (!Wire.TryU8(body, ref at, out _)) return false;
+        if ((flags & 2) == 0) return true;
+        if (body.Length - at < 4) return false;
+        skillId = Wire.U32(body, at);
+        at += 4;
+        return true;
     }
 
     public static void Apply(ushort opcode, ReadOnlySpan<byte> body, int at, Dictionary<uint, TrackedPlayerEffect> active, bool includeUnknown = false)
@@ -110,11 +113,19 @@ internal static class PlayerEffects
             return;
         }
         if (opcode == 0x2A38 && (!Wire.TryU8(body, ref at, out var countAdded) || countAdded != 1)) return;
-        if (Entry(body, ref at, false, out var key, out var effect, out var end, out var duration) && body.Length - at == 13)
+        if (!Entry(body, ref at, false, out var key, out var effect, out var end, out var skillId, out var flags))
+            return;
+        // Change records with flags 0x1F carry six extra bytes after the skill ID.
+        var tail = opcode == 0x2B38 && flags == 0x1F ? 19 : 13;
+        if (body.Length - at == tail)
         {
             var kind = Kind(effect);
-            if (kind is not null || includeUnknown && (duration >= MinimumUnidentifiedDurationMs || PlayerControlEffects.Name(effect) is not null))
-                active[key] = new(effect, kind, end);
+            if (kind is not null || includeUnknown && (end != Never || PlayerControlEffects.Name(effect) is not null))
+            {
+                if (skillId == 0 && active.TryGetValue(key, out var previous) && previous.Id == effect)
+                    skillId = previous.SkillId;
+                active[key] = new(effect, kind, end, skillId);
+            }
             else active.Remove(key);
         }
     }
@@ -132,7 +143,7 @@ internal static class PlayerEffects
                 foreach (var path in paths)
                 {
                     var at = path.At;
-                    if (!Entry(body, ref at, true, out var key, out var effect, out var end, out var duration)) continue;
+                    if (!Entry(body, ref at, true, out var key, out var effect, out var end, out var skillId, out _)) continue;
                     for (var tail = 12; tail <= 13; tail++)
                     {
                         var after = at + tail;
@@ -141,8 +152,8 @@ internal static class PlayerEffects
                             continue;
                         var effects = new Dictionary<uint, TrackedPlayerEffect>(path.Effects);
                         var kind = Kind(effect);
-                        if (kind is not null || includeUnknown && (duration >= MinimumUnidentifiedDurationMs || PlayerControlEffects.Name(effect) is not null))
-                            effects[key] = new(effect, kind, end);
+                        if (kind is not null || includeUnknown && (end != Never || PlayerControlEffects.Name(effect) is not null))
+                            effects[key] = new(effect, kind, end, skillId);
                         next.Add((after, effects));
                     }
                 }
