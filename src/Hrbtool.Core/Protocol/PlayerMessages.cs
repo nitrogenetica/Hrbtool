@@ -37,7 +37,7 @@ public static class PlayerMessages
         playerKill = false;
         if (!TryId(body, ref offset, out victim) || body.Length - offset < 3) return false;
         offset += 3;
-        if (!Wire.TryU8(body, ref offset, out var format) || format != 1 ||
+        if (!Wire.TryU8(body, ref offset, out var format) || format > 1 ||
             !TryId(body, ref offset, out killer) || !Wire.TryU16(body, ref offset, out var server) ||
             server is < 1000 or > 2999 || !Wire.TryU8(body, ref offset, out var nameLength) ||
             nameLength is < 1 or > 36 || body.Length - offset < nameLength ||
