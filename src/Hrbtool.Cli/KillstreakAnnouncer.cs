@@ -10,6 +10,24 @@ internal sealed class KillstreakAnnouncer
     private int _announcedMilestone;
 
     internal static string SoundFolder => Path.Combine(AppPaths.DataDir, "killstreak-sounds");
+    private const string ResourcePrefix = "announcer-sounds/";
+
+    internal static void PopulateSoundFolder()
+    {
+        Directory.CreateDirectory(SoundFolder);
+        var assembly = typeof(KillstreakAnnouncer).Assembly;
+        foreach (var resource in assembly.GetManifestResourceNames())
+        {
+            if (!resource.StartsWith(ResourcePrefix, StringComparison.Ordinal)) continue;
+            using var stream = assembly.GetManifestResourceStream(resource)!;
+            var path = Path.Combine(SoundFolder, resource[ResourcePrefix.Length..]);
+            if (File.Exists(path)) continue;
+            FileStream file;
+            try { file = new FileStream(path, FileMode.CreateNew, FileAccess.Write); }
+            catch (IOException) when (File.Exists(path)) { continue; }
+            using (file) stream.CopyTo(file);
+        }
+    }
 
     public string? RecordKill(long timeMs, uint? rank)
     {
@@ -48,7 +66,7 @@ internal sealed class KillstreakAnnouncer
         var path = Path.Combine(SoundFolder, cue + ".wav");
         return CubeSound.Play(File.Exists(path) ? path : null, volume, percent =>
         {
-            using var stream = typeof(KillstreakAnnouncer).Assembly.GetManifestResourceStream($"announcer-sounds/{cue}.wav");
+            using var stream = typeof(KillstreakAnnouncer).Assembly.GetManifestResourceStream($"{ResourcePrefix}{cue}.wav");
             if (stream is null) return WavVolume.Beep(percent);
             using var buffer = new MemoryStream();
             stream.CopyTo(buffer);

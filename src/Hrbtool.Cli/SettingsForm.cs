@@ -253,16 +253,23 @@ internal sealed class SettingsForm : Form
         var testKillstreak = Btn("Test Double Kill");
         testKillstreak.Click += (_, _) => KillstreakAnnouncer.Play("double-kill", settings.SoundVolumePct);
         Full(Flow(killstreak, testKillstreak));
-        var announcerFolder = Btn("Open custom WAV folder");
+        var announcerFolder = Btn("Open killstreak WAV folder");
         announcerFolder.Click += (_, _) =>
         {
-            Directory.CreateDirectory(KillstreakAnnouncer.SoundFolder);
-            RadarCommand.TryOpen(KillstreakAnnouncer.SoundFolder);
+            try
+            {
+                KillstreakAnnouncer.PopulateSoundFolder();
+                RadarCommand.TryOpen(KillstreakAnnouncer.SoundFolder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, ex.Message, "Killstreak WAV folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         };
         Full(announcerFolder);
         Full(new Label
         {
-            Text = "Optional WAV filenames: double-kill, multi-kill, monster-kill, ultra-kill, rampage, godlike.",
+            Text = "Six default sounds are included. Replace their WAV files in this folder to customize them.",
             AutoSize = true, ForeColor = Muted, MaximumSize = new Size(420, 0)
         });
 
@@ -425,6 +432,10 @@ internal sealed class SettingsForm : Form
         }
 
         Section("Overlay", "Cube and target overlays");
+        var spawnGrid = Check("Show spawn grid overlay", settings.ShowSpawnGridOverlay);
+        spawnGrid.AccessibleDescription = "Shows the detected grid for 30 seconds. Drag the preview while settings are open.";
+        spawnGrid.CheckedChanged += (_, _) => { settings.ShowSpawnGridOverlay = spawnGrid.Checked; Save(); };
+        Full(spawnGrid);
         var cubeArrow = Check("Show 3D cube arrow", settings.ShowCubeArrow);
         cubeArrow.CheckedChanged += (_, _) => { settings.ShowCubeArrow = cubeArrow.Checked; Save(); };
         var resetCube = Btn("Reset cube arrow position");

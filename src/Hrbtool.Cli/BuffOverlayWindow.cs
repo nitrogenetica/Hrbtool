@@ -51,7 +51,6 @@ internal sealed class BuffOverlayWindow : Form
     private readonly bool _controlWarnings;
     private (uint EffectId, PlayerEffectKind? Kind, uint SkillId, bool IsToggle, long? Seconds)[] _previous = [];
     private float _previousScale;
-    private bool _waitingForCharacter;
     private int _previousColumns;
     private bool _positioning;
     private bool _moving;
@@ -155,8 +154,7 @@ internal sealed class BuffOverlayWindow : Form
         var desired = savedScreen is null ? defaultPosition : saved.GetValueOrDefault();
         var location = new Point(Math.Clamp(desired.X, area.Left, area.Right - size.Width),
             Math.Clamp(desired.Y, area.Top, area.Bottom - size.Height));
-        var waitingForCharacter = snapshot.SelfId is null;
-        if (Visible && scale == _previousScale && columns == _previousColumns && waitingForCharacter == _waitingForCharacter &&
+        if (Visible && scale == _previousScale && columns == _previousColumns &&
             buffs.AsSpan().SequenceEqual(_previous))
         {
             if (Location != location) Location = location;
@@ -165,7 +163,6 @@ internal sealed class BuffOverlayWindow : Form
         _previous = buffs;
         _previousScale = scale;
         _previousColumns = columns;
-        _waitingForCharacter = waitingForCharacter;
 
         using var frame = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(frame);
@@ -180,8 +177,7 @@ internal sealed class BuffOverlayWindow : Form
         {
             OverlayRenderer.DrawPanel(g, width, TileSize);
             using var emptyFont = new Font("Segoe UI", 15, FontStyle.Bold, GraphicsUnit.Pixel);
-            var message = waitingForCharacter ? "Waiting for your character" : "No detected buffs";
-            g.DrawString(message,
+            g.DrawString("No detected buffs",
                 emptyFont, Brushes.White, new RectangleF(0, 0, width, TileSize), centered);
         }
         for (var i = 0; i < buffs.Length; i++)

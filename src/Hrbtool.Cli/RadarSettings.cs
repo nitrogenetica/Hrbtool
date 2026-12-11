@@ -31,6 +31,9 @@ internal sealed class RadarSettings
     public int? OverlayX { get; set; }
     public int? OverlayY { get; set; }
     public bool ShowBuffOverlay { get; set; }
+    public bool ShowSpawnGridOverlay { get; set; }
+    public int? SpawnGridOverlayX { get; set; }
+    public int? SpawnGridOverlayY { get; set; }
     public int? BuffOverlayX { get; set; }
     public int? BuffOverlayY { get; set; }
     public int? ControlOverlayX { get; set; }

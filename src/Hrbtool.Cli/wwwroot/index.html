@@ -9,9 +9,10 @@
 <body>
   <header>
     <h1>Hrbtool</h1>
-    <nav class="dashboard-nav" aria-label="PvP journal views">
+    <nav class="dashboard-nav" aria-label="Dashboard views">
       <a id="journal-nav" href="#journal" aria-current="page">PvP Journal</a>
       <a id="heatmap-nav" href="#heatmap">Heatmap</a>
+      <a id="spawn-grid-nav" href="#spawn-grid">Spawn Grid</a>
     </nav>
   </header>
   <section id="journal-page" class="combat-journal" aria-labelledby="journal-title">
@@ -88,6 +89,17 @@
       <button id="heatmap-copy" type="button" hidden>Copy coordinates</button>
     </div>
   </section>
-  <script src="combat.js?v=2.0.45"></script>
+  <section id="spawn-grid-page" class="combat-journal" aria-labelledby="spawn-grid-title" hidden>
+    <h2 id="spawn-grid-title">Spawn Grid</h2>
+    <p id="spawn-grid-status" role="status">Waiting for a complete spawn grid.</p>
+    <div class="spawn-compass">
+      <span class="spawn-north" aria-label="North">N</span>
+      <span class="spawn-west" aria-label="West">W</span>
+      <table id="spawn-grid-cells" aria-label="6 by 6 spawn grid, north up"></table>
+      <span class="spawn-east" aria-label="East">E</span>
+      <span class="spawn-south" aria-label="South">S</span>
+    </div>
+  </section>
+  <script src="combat.js?v=spawn-grid"></script>
 </body>
 </html>

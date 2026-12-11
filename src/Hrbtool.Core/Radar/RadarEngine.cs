@@ -180,6 +180,13 @@ public sealed partial class RadarEngine
         get { lock (_gate) return _templates.Values.ToList(); }
     }
 
+    private readonly SpawnGrid _spawnGrid = new();
+
+    public SpawnGridView? ReadSpawnGrid()
+    {
+        lock (_gate) return _spawnGrid.FacingNorth(_north);
+    }
+
     public void OnFrame(long t, ushort opcode, ReadOnlySpan<byte> body)
     {
         lock (_gate)
@@ -188,6 +195,7 @@ public sealed partial class RadarEngine
             if (_startMs == 0) _startMs = t;
             LastPacketMs = Math.Max(LastPacketMs, t);
             _cubeKeys.Apply(opcode, body);
+            if (opcode == 0x4136) _spawnGrid.Read(t, body);
 
             if (_cfg.SelfIdOpcodes.Contains(opcode) && FirstVarint(body) is { } voter) Vote(voter, 2);
             var knownOpcode = _cfg.Opcodes.TryGetValue(opcode, out var kind);
@@ -266,6 +274,7 @@ public sealed partial class RadarEngine
                 if (body.Length >= 28) OwnFixFromServer(body, 16, PositionKind.MapLoad, t);
                 break;
             case RecordKind.Teleport:
+                _spawnGrid.Clear();
                 ClearPlayerContacts();
                 _quietUntilMs = t + 6_000;
                 if (body.Length >= 18) OwnFixFromServer(body, 6, PositionKind.Teleport, t);
@@ -521,6 +530,7 @@ public sealed partial class RadarEngine
 
     private void OnMap(int mapId, long t)
     {
+        _spawnGrid.Clear();
         _pendingMapConfirmation = null;
         ClearPlayerContacts(); // even an in-map teleport invalidates moving contacts, unlike stationary cubes
         _quietUntilMs = t + 6_000;

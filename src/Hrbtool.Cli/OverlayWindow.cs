@@ -56,14 +56,19 @@ internal sealed class OverlayWindow : Form
     private readonly CombatPopupWindow _combatPopup;
     private readonly BuffOverlayWindow _buffOverlay;
     private readonly BuffOverlayWindow _controlOverlay;
+    private readonly SpawnGridOverlay _spawnGridOverlay;
+    private readonly Func<SpawnGridView?> _readSpawnGrid;
     private bool _controlAllowed;
 
     /// <summary>Display modes as stored in <see cref="RadarSettings.OverlayMode"/>, with their display labels.</summary>
     public static readonly (string Value, string Text)[] Modes =
         [("radar", "Mini-Radar"), ("arrow", "Arrow above your character"), ("both", "Radar and arrow")];
 
-    public OverlayWindow(Func<RadarSnapshot> snapshot, Func<OverlayMapState> mapState, RadarSettings settings, OverlayActions actions)
+    public OverlayWindow(Func<RadarSnapshot> snapshot, Func<OverlayMapState> mapState, RadarSettings settings, OverlayActions actions,
+        Func<SpawnGridView?> readSpawnGrid)
     {
+        _readSpawnGrid = readSpawnGrid;
+        _spawnGridOverlay = new SpawnGridOverlay(settings);
         _snapshot = snapshot;
         _mapState = mapState;
         _settings = settings;
@@ -93,14 +98,15 @@ internal sealed class OverlayWindow : Form
     }
 
     /// <summary>Runs the overlay on its own UI thread; returns once the window exists.</summary>
-    public static OverlayWindow Start(Func<RadarSnapshot> snapshot, Func<OverlayMapState> mapState, RadarSettings settings, OverlayActions actions)
+    public static OverlayWindow Start(Func<RadarSnapshot> snapshot, Func<OverlayMapState> mapState, RadarSettings settings, OverlayActions actions,
+        Func<SpawnGridView?> readSpawnGrid)
     {
         OverlayWindow? window = null;
         using var ready = new ManualResetEventSlim();
         var thread = new Thread(() =>
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-            window = new OverlayWindow(snapshot, mapState, settings, actions);
+            window = new OverlayWindow(snapshot, mapState, settings, actions, readSpawnGrid);
             _ = window.Handle; // the handle must exist for calls from other threads, also while hidden
             ready.Set();
             Application.Run(new ApplicationContext());
@@ -353,6 +359,7 @@ internal sealed class OverlayWindow : Form
         _combatPopup.Dispose();
         _buffOverlay.Dispose();
         _controlOverlay.Dispose();
+        _spawnGridOverlay.Dispose();
         Close();
         Application.ExitThread();
     });
@@ -473,7 +480,8 @@ internal sealed class OverlayWindow : Form
     private void Tick()
     {
         UpdateVisibility();
-        if (!Visible && !_arrow.Visible && !_cubeArrow.Visible && !_enemyStats.Visible && !_combatPopup.Visible && !_controlAllowed) return;
+        if (!Visible && !_arrow.Visible && !_cubeArrow.Visible && !_enemyStats.Visible && !_combatPopup.Visible &&
+            !_spawnGridOverlay.Visible && !_controlAllowed) return;
         // Some games push themselves to the top when they regain focus: re-assert every 2 s.
         if (++_ticks % 13 == 0)
         {
@@ -483,6 +491,7 @@ internal sealed class OverlayWindow : Form
             if (_enemyStats.Visible) SetWindowPos(_enemyStats.Handle, HwndTopmost, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             if (_buffOverlay.Visible) SetWindowPos(_buffOverlay.Handle, HwndTopmost, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             if (_controlOverlay.Visible) SetWindowPos(_controlOverlay.Handle, HwndTopmost, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            if (_spawnGridOverlay.Visible) SetWindowPos(_spawnGridOverlay.Handle, HwndTopmost, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
             if (_combatPopup.Visible) SetWindowPos(_combatPopup.Handle, HwndTopmost, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
         }
         if (!Visible && !_arrow.Visible && !_cubeArrow.Visible && !_enemyStats.Visible && !_controlAllowed) return;
@@ -496,11 +505,11 @@ internal sealed class OverlayWindow : Form
 
     private void RefreshBuffOverlay()
     {
-        if (Visible && _settings.ShowBuffOverlay && _last is { } snapshot)
+        if (Visible && _settings.ShowBuffOverlay && _gamePids.Length > 0 && _last is { SelfId: not null } snapshot)
             _buffOverlay.RefreshFrame(snapshot, Bounds, RenderScale, SettingsOpen);
         else if (_buffOverlay.Visible)
             _buffOverlay.Hide();
-        if (_controlAllowed && _last is { } latest)
+        if (_controlAllowed && _last is { SelfId: not null } latest)
             _controlOverlay.RefreshFrame(latest, Bounds, RenderScale, SettingsOpen);
         else if (_controlOverlay.Visible)
             _controlOverlay.Hide();
@@ -508,11 +517,20 @@ internal sealed class OverlayWindow : Form
 
     private void UpdateVisibility()
     {
+        var now = Environment.TickCount64;
+        if (now - _gamePidsAt > 5_000)
+        {
+            _gamePids = Hrbtool.Core.Capture.GameProcessLocator.FindGameProcessIds();
+            _gamePidsAt = now;
+        }
+
         var map = _mapState();
         var notificationsEnabled = _settings.ShowRankPointPopups;
-        var overGame = _settings.OverlayVisible && (_moving || WantedOverGame());
-        _controlAllowed = overGame;
-        if (!overGame && _controlOverlay.Visible) _controlOverlay.Hide();
+        var overGame = _settings.OverlayVisible && (_moving || WantedOverGame(now));
+        _spawnGridOverlay.RefreshGrid(_readSpawnGrid(), now, Bounds, _settings.ShowSpawnGridOverlay && overGame,
+            _settings.ShowSpawnGridOverlay && SettingsOpen);
+        _controlAllowed = overGame && _gamePids.Length > 0;
+        if (!_controlAllowed && _controlOverlay.Visible) _controlOverlay.Hide();
         var visibleOverGame = overGame && (map != OverlayMapState.Blocked || notificationsEnabled);
         var wanted = visibleOverGame && map != OverlayMapState.Blocked;
         _combatPopup.RefreshMessages(SettingsOpen || visibleOverGame, SettingsOpen);
@@ -525,7 +543,11 @@ internal sealed class OverlayWindow : Form
         _cubeArrow.SetShown(_settings.ShowCubeArrow && (wanted || SettingsOpen));
         _enemyStats.Positioning = SettingsOpen && _settings.TargetHpEnabled;
         _enemyStats.SetShown(_settings.TargetHpEnabled && (SettingsOpen || wanted || (_settings.ShowEnemyStats && overGame)));
-        if (show == Visible) return;
+        if (show == Visible)
+        {
+            if (_gamePids.Length == 0 && _buffOverlay.Visible) _buffOverlay.Hide();
+            return;
+        }
         if (show)
         {
             _last = _snapshot();
@@ -537,22 +559,16 @@ internal sealed class OverlayWindow : Form
     }
 
     /// <summary>Only while the game is in front, and (optionally) not while its cursor is out for a menu.</summary>
-    private bool WantedOverGame()
+    private bool WantedOverGame(long now)
     {
         if (SettingsOpen) return true; // the user is adjusting it: keep it visible to drag and zoom
-        var now = Environment.TickCount64;
-        if (now - _gamePidsAt > 5_000)
-        {
-            _gamePids = Hrbtool.Core.Capture.GameProcessLocator.FindGameProcessIds();
-            _gamePidsAt = now;
-        }
         if (_gamePids.Length == 0) return true; // no game running (replay / testing): just show it
 
         GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
         // Our own window is in front (tray menu, a dialog): leave the overlay as it is. Showing it now would close the
         // tray menu that is just opening (right-click on the tray icon brings our process to the front).
         if (pid == Environment.ProcessId) return Visible || _arrow.Visible || _cubeArrow.Visible || _enemyStats.Visible ||
-            _combatPopup.Visible || _controlOverlay.Visible;
+            _combatPopup.Visible || _controlOverlay.Visible || _spawnGridOverlay.Visible;
         if (!_gamePids.Contains((int)pid)) return !_settings.OverlayOnlyWhenGameFocused;
 
         if (!_settings.OverlayHideInMenus) return true;

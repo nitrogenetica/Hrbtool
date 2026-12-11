@@ -177,6 +177,7 @@ internal static class PlayerEffects
         }
     }
 
+    // The permanent toggle record represents activation. The timed aura confirms who receives the buff.
     private static bool ShowOwnEffect(uint effect, long end) =>
-        end != Never || ToggleSkill(effect) != 0 || PlayerControlEffects.Name(effect) is not null;
+        end != Never || PlayerControlEffects.Name(effect) is not null;
 }

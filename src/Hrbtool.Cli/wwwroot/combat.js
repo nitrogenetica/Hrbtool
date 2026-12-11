@@ -709,9 +709,44 @@
     drawHeatmap();
   });
   mapImage.referrerPolicy = "no-referrer";
-  const pages = { journal: journalPage, heatmap: heatmapPage };
+  const spawnGridPage = byId("spawn-grid-page");
+  const spawnGridTable = byId("spawn-grid-cells");
+  const spawnGridStatus = byId("spawn-grid-status");
+  const spawnCells = Array.from({ length: 6 }, () => {
+    const line = spawnGridTable.insertRow();
+    return Array.from({ length: 6 }, () => line.insertCell());
+  });
+  function drawSpawnGrid(grid, status) {
+    spawnGridStatus.textContent = status;
+    for (const [row, cells] of spawnCells.entries()) {
+      for (const [column, cell] of cells.entries()) {
+        const marked = grid?.markedRow === row && grid?.markedColumn === column;
+        cell.classList.toggle("spawn-marked", marked);
+        cell.textContent = grid ? marked ? "◆" : "●" : "";
+        cell.title = marked ? `Distinct spawn at X ${grid.x}, Y ${grid.y}` : "";
+        cell.setAttribute("aria-label", cell.title || (grid ? "Spawn" : "Waiting for data"));
+      }
+    }
+  }
+  let spawnGridLoading = false;
+  async function refreshSpawnGrid() {
+    if (spawnGridLoading) return;
+    spawnGridLoading = true;
+    try {
+      const { grid } = await json("/api/spawn-grid");
+      drawSpawnGrid(grid, grid
+        ? `Distinct spawn at X ${grid.x}, Y ${grid.y}`
+        : "Waiting for a complete spawn grid.");
+    } catch {
+      drawSpawnGrid(null, "Spawn grid unavailable. Retrying…");
+    } finally {
+      spawnGridLoading = false;
+    }
+  }
+  const pages = { journal: journalPage, heatmap: heatmapPage, "spawn-grid": spawnGridPage };
   function selectPage() {
-    const page = location.hash === "#heatmap" ? "heatmap" : "journal";
+    const requestedPage = location.hash.slice(1);
+    const page = Object.hasOwn(pages, requestedPage) ? requestedPage : "journal";
     for (const [name, panel] of Object.entries(pages)) {
       const link = byId(name + "-nav");
       panel.hidden = name !== page;
@@ -721,14 +756,19 @@
     if (page === "journal") {
       refresh();
       refreshHistory();
-    } else {
+    } else if (page === "heatmap") {
       if (!mapImage.src) mapImage.src = "https://aion2data.com/game/maps/chaotic-lower-reshanta.webp";
       drawHeatmap();
       refreshHeatmap();
+    } else {
+      refreshSpawnGrid();
     }
   }
   window.addEventListener("hashchange", selectPage);
   selectPage();
+  setInterval(() => {
+    if (!document.hidden && !spawnGridPage.hidden) refreshSpawnGrid();
+  }, 1000);
   setInterval(() => {
     if (document.hidden) return;
     if (!journalPage.hidden) {

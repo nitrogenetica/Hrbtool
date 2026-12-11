@@ -406,6 +406,7 @@ internal static class RadarCommand
             },
         });
         app.MapGet("/api/state", () => Results.Json(State(), Json));
+        app.MapGet("/api/spawn-grid", () => Results.Json(new { grid = engine.ReadSpawnGrid() }, Json));
         app.MapGet("/api/spots", (string? zone) =>
             Results.Json(spots is null || zone is null ? [] : spots.InZone(zone).Select(s => new[] { s.X, s.Y, s.Z }).ToList(), Json));
         app.MapGet("/api/history", (string? zone) => Results.Json(store.History(zone), Json));
@@ -580,7 +581,7 @@ internal static class RadarCommand
                 return id == 0 && replay is null ? OverlayMapState.Unknown
                     : MapAllowsRadar(id) ? OverlayMapState.Allowed : OverlayMapState.Blocked;
             }
-            overlay = OverlayWindow.Start(ReadOverlay, ReadOverlayMap, settings, actions);
+            overlay = OverlayWindow.Start(ReadOverlay, ReadOverlayMap, settings, actions, engine.ReadSpawnGrid);
             engine.RankPointsEarned += overlay.ShowRankGain;
             overlay.ShowTray();
             updater?.Start();
