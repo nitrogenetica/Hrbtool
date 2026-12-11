@@ -8,7 +8,9 @@ namespace Hrbtool.Cli;
 
 internal sealed class SpawnGridOverlay : Form
 {
-    private const int SizePixels = 210;
+    private const int BaseSize = 210;
+    private const float RenderScale = 1.5f;
+    private const int SizePixels = (int)(BaseSize * RenderScale);
     private const int ExtendedStyle = -20, TransparentStyle = 0x20;
     private const int WmNcHitTest = 0x84, WmMouseActivate = 0x21, WmEnterSizeMove = 0x231, WmExitSizeMove = 0x232;
     private const int HtCaption = 2, MaNoActivate = 3;
@@ -27,7 +29,7 @@ internal sealed class SpawnGridOverlay : Form
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
         TopMost = true;
-        Text = "Hrbtool Spawn Grid";
+        Text = "Hrbtool Ludra Bingo";
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -92,13 +94,13 @@ internal sealed class SpawnGridOverlay : Form
         Point? saved = _settings.SpawnGridOverlayX is { } x && _settings.SpawnGridOverlayY is { } y ? new Point(x, y) : null;
         var savedScreen = saved is { } position ? Screen.AllScreens.FirstOrDefault(screen => screen.Bounds.Contains(position)) : null;
         var area = (savedScreen ?? Screen.FromRectangle(anchor)).WorkingArea;
-        const int size = SizePixels, step = 27, inset = 24;
+        const int size = BaseSize, step = 27, inset = 24;
         var location = savedScreen is null || saved is null
-            ? new Point(Math.Max(area.Left, area.Right - size - 24), area.Top + 48)
-            : new Point(Math.Clamp(saved.Value.X, area.Left, Math.Max(area.Left, area.Right - size)),
-                Math.Clamp(saved.Value.Y, area.Top, Math.Max(area.Top, area.Bottom - size)));
+            ? new Point(Math.Max(area.Left, area.Right - SizePixels - 24), area.Top + 48)
+            : new Point(Math.Clamp(saved.Value.X, area.Left, Math.Max(area.Left, area.Right - SizePixels)),
+                Math.Clamp(saved.Value.Y, area.Top, Math.Max(area.Top, area.Bottom - SizePixels)));
         if (Visible && grid == _drawnGrid && location == _drawnLocation) return;
-        using var bitmap = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
+        using var bitmap = new Bitmap(SizePixels, SizePixels, PixelFormat.Format32bppPArgb);
         using (var graphics = Graphics.FromImage(bitmap))
         using (var background = new SolidBrush(Color.FromArgb(230, 15, 23, 36)))
         using (var cell = new SolidBrush(Color.FromArgb(51, 65, 85)))
@@ -106,6 +108,7 @@ internal sealed class SpawnGridOverlay : Form
         using (var font = new Font("Segoe UI", 9, FontStyle.Bold))
         using (var centered = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
         {
+            graphics.ScaleTransform(RenderScale, RenderScale);
             graphics.FillRectangle(background, 0, 0, size, size);
             graphics.DrawString("N", font, Brushes.White, new Rectangle(0, 0, size, inset), centered);
             graphics.DrawString("S", font, Brushes.White, new Rectangle(0, size - inset, size, inset), centered);

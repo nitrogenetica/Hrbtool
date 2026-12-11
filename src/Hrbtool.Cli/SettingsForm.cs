@@ -432,7 +432,7 @@ internal sealed class SettingsForm : Form
         }
 
         Section("Overlay", "Cube and target overlays");
-        var spawnGrid = Check("Show spawn grid overlay", settings.ShowSpawnGridOverlay);
+        var spawnGrid = Check("Ludra Bingo", settings.ShowSpawnGridOverlay);
         spawnGrid.AccessibleDescription = "Shows the detected grid for 30 seconds. Drag the preview while settings are open.";
         spawnGrid.CheckedChanged += (_, _) => { settings.ShowSpawnGridOverlay = spawnGrid.Checked; Save(); };
         Full(spawnGrid);
