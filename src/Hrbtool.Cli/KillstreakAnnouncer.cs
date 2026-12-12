@@ -11,6 +11,15 @@ internal sealed class KillstreakAnnouncer
 
     internal static string SoundFolder => Path.Combine(AppPaths.DataDir, "killstreak-sounds");
     private const string ResourcePrefix = "announcer-sounds/";
+    internal static IReadOnlyList<(string Cue, string Label)> Cues { get; } =
+    [
+        ("double-kill", "Double kill"),
+        ("multi-kill", "Multi kill"),
+        ("rampage", "Rampage"),
+        ("monster-kill", "Monster kill"),
+        ("ultra-kill", "Ultra kill"),
+        ("godlike", "Godlike"),
+    ];
 
     internal static void PopulateSoundFolder()
     {
@@ -61,10 +70,10 @@ internal sealed class KillstreakAnnouncer
         };
     }
 
-    public static string? Play(string cue, int volume)
+    public static string? Play(string cue, int volume, string? customPath)
     {
         var path = Path.Combine(SoundFolder, cue + ".wav");
-        return CubeSound.Play(File.Exists(path) ? path : null, volume, percent =>
+        return CubeSound.Play(customPath ?? (File.Exists(path) ? path : null), volume, percent =>
         {
             using var stream = typeof(KillstreakAnnouncer).Assembly.GetManifestResourceStream($"{ResourcePrefix}{cue}.wav");
             if (stream is null) return WavVolume.Beep(percent);

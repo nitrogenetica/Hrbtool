@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace Hrbtool.Cli;
@@ -27,7 +28,7 @@ internal sealed record OverlayActions(
 /// </summary>
 internal sealed class SettingsForm : Form
 {
-    private static readonly Color Bg = Palette.Panel, Surface = Color.FromArgb(30, 34, 39), Field = Palette.Field, Fg = Palette.Text,
+    private static readonly Color Bg = Palette.Panel, Surface = Palette.Background, Field = Palette.Field, Fg = Palette.Text,
         Muted = Palette.Muted, Accent = Palette.Me, Danger = Palette.Warn;
 
     private static readonly (string Value, string Text)[] Norths =
@@ -38,60 +39,75 @@ internal sealed class SettingsForm : Form
     /// <summary>The PNG preview must not steal the focus from the game.</summary>
     protected override bool ShowWithoutActivation => _preview;
 
-    protected override void OnHandleCreated(EventArgs e)
+    protected override void OnLoad(EventArgs e)
     {
-        base.OnHandleCreated(e);
-        var dark = 1;
-        DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE: dark title bar
+        base.OnLoad(e);
+        var area = Screen.FromControl(this).WorkingArea;
+        Size = new Size(Math.Min(Width, area.Width - 16), Math.Min(Height, area.Height - 16));
     }
 
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    private void DragTitle(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+        ReleaseCapture();
+        SendMessageW(Handle, 0x00A1, (IntPtr)2, IntPtr.Zero); // WM_NCLBUTTONDOWN, HTCAPTION
+    }
 
     public SettingsForm(RadarSettings settings, OverlayActions actions, Action applied, Action resetPosition, Action confirmUpdate,
         MinimapHeading? heading = null, Action? resetArrowPosition = null,
         Action? resetCubeArrow = null, Action? resetEnemyStats = null)
     {
-        Text = "Hrbtool – Options";
+        Text = "Hrbtool – Overlay Studio";
         Icon = OverlayWindow.AppIcon();
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        FormBorderStyle = FormBorderStyle.None;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
         ShowInTaskbar = true;
-        BackColor = Bg;
+        BackColor = Palette.Line;
+        Padding = new Padding(1);
         ForeColor = Fg;
         Font = new Font("Segoe UI", 9f);
         AutoScaleMode = AutoScaleMode.Dpi;
-        base.Opacity = .95;
-        ClientSize = new Size(810, 596);
-        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, BackColor = Bg,
-            Padding = new Padding(14, 8, 14, 8) };
-        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148));
+        AutoScaleDimensions = new SizeF(96, 96);
+        ClientSize = new Size(800, 616);
+        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, BackColor = Bg,
+            Padding = new Padding(18, 8, 18, 10) };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
+        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var title = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
-        var pageTitle = new Label { AutoSize = true, Location = new Point(14, 12), ForeColor = Fg,
-            Font = new Font("Segoe UI", 19f, FontStyle.Bold) };
-        title.Controls.Add(pageTitle);
+        var titleIcon = Icon.ToBitmap();
+        Disposed += (_, _) => titleIcon.Dispose();
+        var titleLine = Flow(
+            new PictureBox { Image = titleIcon, SizeMode = PictureBoxSizeMode.Zoom, Size = new Size(23, 23), AccessibleName = "Hrbtool icon" },
+            new Label { Text = "Hrbtool", AutoSize = true, ForeColor = Accent, Font = new Font("Segoe UI", 13f, FontStyle.Bold) },
+            new Label { Text = "Overlay Studio", AutoSize = true, ForeColor = Muted, Font = new Font("Segoe UI", 11f) });
+        titleLine.Location = new Point(4, 9);
+        title.Controls.Add(titleLine);
+        title.MouseDown += DragTitle;
+        titleLine.MouseDown += DragTitle;
+        foreach (Control child in titleLine.Controls) child.MouseDown += DragTitle;
         title.Paint += (_, e) =>
         {
             using var line = new Pen(Palette.Line);
             var y = title.ClientSize.Height - 1;
             e.Graphics.DrawLine(line, 10, y, title.ClientSize.Width - 10, y);
         };
-        shell.Controls.Add(title, 1, 0);
-        var navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false,
-            FlowDirection = FlowDirection.TopDown, Padding = new Padding(0, 12, 0, 0), Margin = new Padding(0, 0, 12, 0) };
-        navigation.Controls.Add(new Label { Text = "HRBTOOL", AutoSize = false, Size = new Size(126, 40),
-            ForeColor = Accent, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(12, 0, 0, 0),
-            Font = new Font(Font, FontStyle.Bold), Margin = new Padding(0, 0, 0, 12) });
-        shell.Controls.Add(navigation, 0, 0);
-        shell.SetRowSpan(navigation, 2);
+        shell.Controls.Add(title, 0, 0);
+        var navigation = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1,
+            Padding = new Padding(0, 6, 0, 4), Margin = Padding.Empty };
+        shell.Controls.Add(navigation, 0, 1);
         var pages = new Panel { Dock = DockStyle.Fill, BackColor = Bg, Margin = Padding.Empty };
-        shell.Controls.Add(pages, 1, 1);
+        shell.Controls.Add(pages, 0, 2);
 
         void Save()
         {
@@ -111,13 +127,12 @@ internal sealed class SettingsForm : Form
                 tab.Button.BackColor = tab.Page == selected.Page ? Palette.Selected : Bg;
                 tab.Button.AccessibleDescription = tab.Page == selected.Page ? "Current page" : null;
             }
-            pageTitle.Text = group;
             selected.Page.BringToFront();
         }
 
-        foreach (var group in new[] { "Overlay", "PvP", "Audio", "Capture", "App" })
+        foreach (var group in new[] { "Overlay", "PvP", "PvE", "Audio", "Capture", "App" })
         {
-            var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Bg,
+            var page = new StudioScrollPanel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Bg,
                 Padding = new Padding(12, 12, 12, 6), Visible = false };
             var sections = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Dock = DockStyle.Top,
                 BackColor = Bg, Margin = Padding.Empty };
@@ -126,12 +141,12 @@ internal sealed class SettingsForm : Form
             pages.Controls.Add(page);
             var button = Btn(group);
             button.AutoSize = false;
-            button.Size = new Size(128, 38);
-            button.Padding = new Padding(10, 0, 0, 0);
-            button.TextAlign = ContentAlignment.MiddleLeft;
+            button.Dock = DockStyle.Fill;
+            button.TextAlign = ContentAlignment.MiddleCenter;
             button.FlatAppearance.BorderSize = 0;
             button.BackColor = Bg;
-            button.Margin = new Padding(0, 0, 0, 4);
+            button.Margin = new Padding(2, 0, 2, 0);
+            navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 1));
             navigation.Controls.Add(button);
             pageByGroup.Add(group, (page, button, sections));
             button.Click += (_, _) => SelectPage(group);
@@ -166,14 +181,7 @@ internal sealed class SettingsForm : Form
             grid.SetColumnSpan(control, 2);
         }
 
-        // ---- sound
-        Section("Audio", "Enemy alert");
-        var sound = Check("Play alert sound", settings.SoundEnabled);
-        sound.CheckedChanged += (_, _) => { settings.SoundEnabled = sound.Checked; Save(); };
-        var test = Btn("Test");
-        test.Click += (_, _) => actions.TestSound();
-        Full(Flow(sound, test));
-
+        Section("Audio", "Playback");
         var volume = new TrackBar { Minimum = 5, Maximum = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10, Width = 200,
             Value = Math.Clamp(settings.SoundVolumePct, 5, 100), BackColor = Surface };
         var volumeText = new Label { AutoSize = true, ForeColor = Muted, Text = $"{volume.Value} %", Margin = new Padding(6, 8, 0, 0) };
@@ -191,68 +199,74 @@ internal sealed class SettingsForm : Form
         };
         Row("Volume", Flow(volume, volumeText));
 
-        var file = new TextBox { Width = 140, ReadOnly = true, BackColor = Field, ForeColor = Fg, BorderStyle = BorderStyle.FixedSingle, Text = settings.SoundFile ?? "" };
-        var browse = Btn("Browse…");
-        browse.Click += (_, _) =>
-        {
-            using var dlg = new OpenFileDialog { Filter = "WAV files (*.wav)|*.wav", Title = "Enemy alert sound" };
-            if (dlg.ShowDialog(this) != DialogResult.OK) return;
-            settings.SoundFile = file.Text = dlg.FileName;
-            Save();
-        };
-        var clear = Btn("Default");
-        clear.Click += (_, _) => { settings.SoundFile = null; file.Text = ""; Save(); };
-        Row("Custom WAV (optional)", Flow(file, browse, clear));
 
-        Section("Audio", "Event sounds");
-        var cubeSound = Check("Play Hidden Cube chime", settings.CubeSoundEnabled);
-        cubeSound.CheckedChanged += (_, _) => { settings.CubeSoundEnabled = cubeSound.Checked; Save(); };
-        var testCube = Btn("Test Cube chime");
-        testCube.Click += (_, _) => actions.TestCubeSound?.Invoke();
-        Full(Flow(cubeSound, testCube));
-        var xformSound = Check("Play XFORM warning", settings.XformSoundEnabled);
-        xformSound.CheckedChanged += (_, _) => { settings.XformSoundEnabled = xformSound.Checked; Save(); };
-        var testXform = Btn("Test XFORM warning");
-        testXform.Click += (_, _) => actions.TestXformSound?.Invoke();
-        Full(Flow(xformSound, testXform));
-        var defenseSound = Check("Play high defense warning", settings.DefenseSoundEnabled);
-        defenseSound.CheckedChanged += (_, _) => { settings.DefenseSoundEnabled = defenseSound.Checked; Save(); };
-        var testDefense = Btn("Test parry sound");
-        testDefense.Click += (_, _) => actions.TestDefenseSound?.Invoke();
-        Full(Flow(defenseSound, testDefense));
-        var immortalitySound = Check("Play immortality warning", settings.ImmortalitySoundEnabled);
-        immortalitySound.CheckedChanged += (_, _) => { settings.ImmortalitySoundEnabled = immortalitySound.Checked; Save(); };
-        var testImmortality = Btn("Test warning");
-        testImmortality.Click += (_, _) =>
-            CubeSound.Play(null, settings.SoundVolumePct, Hrbtool.Core.Audio.WavVolume.ImmortalityWarning);
-        Full(Flow(immortalitySound, testImmortality));
+        var soundTips = new ToolTip();
+        Disposed += (_, _) => soundTips.Dispose();
 
-        void SoundFileRow(string label, string? current, Action<string?> set)
+        void SoundRow(string label, string? currentPath, Action<string?> set, Action play, CheckBox? enabled = null)
         {
-            var path = new TextBox { Width = 140, ReadOnly = true, Text = current ?? "",
-                BackColor = Field, ForeColor = Fg, BorderStyle = BorderStyle.FixedSingle };
-            var choose = Btn("Browse…");
-            choose.Click += (_, _) =>
+            Control name = (Control?)enabled ?? new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left };
+            grid.Controls.Add(name);
+            var file = Btn("Choose WAV…");
+            file.MaximumSize = new Size(165, 0);
+            file.AutoEllipsis = true;
+            var resetSound = Btn("Reset");
+            void UpdateFile()
             {
-                using var dialog = new OpenFileDialog { Filter = "WAV files (*.wav)|*.wav", Title = label };
+                file.Text = currentPath is null ? "Choose WAV…" : Path.GetFileName(currentPath);
+                file.AccessibleName = $"Choose WAV for {label}";
+                resetSound.AccessibleName = $"Reset WAV for {label}";
+                resetSound.Enabled = currentPath is not null;
+                soundTips.SetToolTip(file, currentPath ?? "Choose a custom WAV file");
+            }
+            file.Click += (_, _) =>
+            {
+                using var dialog = new OpenFileDialog { Title = $"Choose WAV for {label}", Filter = "WAV audio (*.wav)|*.wav" };
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                path.Text = dialog.FileName;
-                set(dialog.FileName);
+                set(currentPath = dialog.FileName);
+                UpdateFile();
                 Save();
             };
-            var resetSound = Btn("Default");
-            resetSound.Click += (_, _) => { path.Clear(); set(null); Save(); };
-            Row(label, Flow(path, choose, resetSound));
+            resetSound.Click += (_, _) =>
+            {
+                set(currentPath = null);
+                UpdateFile();
+                Save();
+            };
+            var test = Btn("Test");
+            test.AccessibleName = $"Test {label}";
+            test.Click += (_, _) => play();
+            UpdateFile();
+            grid.Controls.Add(Flow(file, test, resetSound));
         }
-        SoundFileRow("Cube WAV", settings.CubeSoundFile, value => settings.CubeSoundFile = value);
-        SoundFileRow("XForm WAV", settings.XformSoundFile, value => settings.XformSoundFile = value);
 
-        Section("Audio", "Fun mode");
-        var killstreak = Check("Play killstreak announcements", settings.KillstreakSoundsEnabled);
-        killstreak.CheckedChanged += (_, _) => { settings.KillstreakSoundsEnabled = killstreak.Checked; Save(); };
-        var testKillstreak = Btn("Test Double Kill");
-        testKillstreak.Click += (_, _) => KillstreakAnnouncer.Play("double-kill", settings.SoundVolumePct);
-        Full(Flow(killstreak, testKillstreak));
+        CheckBox SoundToggle(string label, bool value, Action<bool> set)
+        {
+            var check = Check(label, value);
+            check.CheckedChanged += (_, _) => { set(check.Checked); Save(); };
+            return check;
+        }
+
+        Section("Audio", "Alerts");
+        SoundRow("Enemy alert", settings.SoundFile, path => settings.SoundFile = path, actions.TestSound,
+            SoundToggle("Enemy alert", settings.SoundEnabled, value => settings.SoundEnabled = value));
+        SoundRow("Hidden Cube", settings.CubeSoundFile, path => settings.CubeSoundFile = path,
+            () => actions.TestCubeSound?.Invoke(), SoundToggle("Hidden Cube", settings.CubeSoundEnabled, value => settings.CubeSoundEnabled = value));
+        SoundRow("XFORM warning", settings.XformSoundFile, path => settings.XformSoundFile = path,
+            () => actions.TestXformSound?.Invoke(), SoundToggle("XFORM warning", settings.XformSoundEnabled, value => settings.XformSoundEnabled = value));
+        SoundRow("High defense", settings.DefenseSoundFile, path => settings.DefenseSoundFile = path,
+            () => actions.TestDefenseSound?.Invoke(), SoundToggle("High defense", settings.DefenseSoundEnabled, value => settings.DefenseSoundEnabled = value));
+        SoundRow("Immortality", settings.ImmortalitySoundFile, path => settings.ImmortalitySoundFile = path,
+            () => CubeSound.Play(settings.ImmortalitySoundFile, settings.SoundVolumePct, Hrbtool.Core.Audio.WavVolume.ImmortalityWarning),
+            SoundToggle("Immortality", settings.ImmortalitySoundEnabled, value => settings.ImmortalitySoundEnabled = value));
+
+        Section("Audio", "Killstreak announcements");
+        Full(SoundToggle("Play killstreak announcements", settings.KillstreakSoundsEnabled, value => settings.KillstreakSoundsEnabled = value));
+        foreach (var (cue, label) in KillstreakAnnouncer.Cues)
+        {
+            SoundRow(label, settings.GetKillstreakSound(cue), path => settings.SetKillstreakSound(cue, path),
+                () => KillstreakAnnouncer.Play(cue, settings.SoundVolumePct, settings.GetKillstreakSound(cue)));
+        }
         var announcerFolder = Btn("Open killstreak WAV folder");
         announcerFolder.Click += (_, _) =>
         {
@@ -267,11 +281,6 @@ internal sealed class SettingsForm : Form
             }
         };
         Full(announcerFolder);
-        Full(new Label
-        {
-            Text = "Six default sounds are included. Replace their WAV files in this folder to customize them.",
-            AutoSize = true, ForeColor = Muted, MaximumSize = new Size(420, 0)
-        });
 
         Section("PvP", "Players and faction");
         var enemies = Check("Show enemies with faction and PvP rank", settings.ShowEnemies);
@@ -311,40 +320,96 @@ internal sealed class SettingsForm : Form
         Full(new Label { Text = "Assists count when another player gets the kill within 30 seconds of your hit.",
             AutoSize = true, ForeColor = Muted, MaximumSize = new Size(450, 0), Margin = new Padding(0, 3, 0, 2) });
 
-        Section("PvP", "Combat notifications");
-        var rpPopups = Check("Show RP gains", settings.ShowRankPointPopups);
-        RankPopupChanged = enabled => rpPopups.Checked = enabled;
+        Section("Overlay", "Overlay layers");
+        grid.BackColor = Bg;
+        var layers = new TableLayoutPanel
+        {
+            ColumnCount = 1,
+            RowCount = actions.ResetCombatPopup is null ? 2 : 3,
+            GrowStyle = TableLayoutPanelGrowStyle.FixedSize,
+            AutoSize = true,
+            Dock = DockStyle.Top,
+            Margin = Padding.Empty
+        };
+        layers.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layers.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layers.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        if (actions.ResetCombatPopup is not null) layers.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var scene = new OverlayStudioPreview(settings) { Dock = DockStyle.Fill, Margin = new Padding(16, 0, 0, 0) };
+        grid.Controls.Add(layers);
+        grid.Controls.Add(scene);
+
+        void Layer(CheckBox control, int row)
+        {
+            control.AutoSize = false;
+            control.Height = 36;
+            control.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            control.Margin = new Padding(0, 0, 0, 3);
+            control.Padding = new Padding(10, 0, 10, 0);
+            control.BackColor = Surface;
+            control.ForeColor = Fg;
+            control.TextAlign = ContentAlignment.MiddleLeft;
+            layers.Controls.Add(control, 0, row);
+        }
+
+        var rpPopups = Check("Combat popup", settings.ShowRankPointPopups);
+        rpPopups.AlignSwitchRight();
+        RankPopupChanged = enabled =>
+        {
+            rpPopups.Checked = enabled;
+            scene.Invalidate();
+        };
         rpPopups.CheckedChanged += (_, _) =>
         {
             if (settings.ShowRankPointPopups == rpPopups.Checked) return;
             settings.ShowRankPointPopups = rpPopups.Checked;
+            scene.Invalidate();
             Save();
         };
-        Full(rpPopups);
+        Layer(rpPopups, 0);
+        var buffs = Check("Buff overlay", settings.ShowBuffOverlay);
+        buffs.AlignSwitchRight();
+        BuffOverlayChanged = enabled =>
+        {
+            buffs.Checked = enabled;
+            scene.Invalidate();
+        };
+        buffs.CheckedChanged += (_, _) =>
+        {
+            if (settings.ShowBuffOverlay == buffs.Checked) return;
+            settings.ShowBuffOverlay = buffs.Checked;
+            scene.Invalidate();
+            Save();
+        };
+        Layer(buffs, 1);
         if (actions.ResetCombatPopup is { } resetCombatPopup)
         {
-            var resetPopup = Btn("Reset notifications position");
+            var resetPopup = Btn("Reset popup position");
+            resetPopup.AccessibleName = "Reset combat popup position";
             resetPopup.Click += (_, _) => resetCombatPopup();
-            Full(resetPopup);
+            resetPopup.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            layers.Controls.Add(resetPopup, 0, 2);
         }
 
         // ---- overlay look
         Section("Overlay", "Radar appearance");
-        var overlayView = Combo(["Radar", "Edge markers (experimental)"], settings.ExperimentalEdgeMarkers ? 1 : 0);
-        overlayView.Width = 200;
-        overlayView.SelectedIndexChanged += (_, _) =>
-        {
-            settings.ExperimentalEdgeMarkers = overlayView.SelectedIndex == 1;
-            Save();
-        };
-        Row("Overlay view", overlayView);
         var rotateRadar = Check("Rotate radar with camera", settings.RotateRadarWithCamera);
         rotateRadar.CheckedChanged += (_, _) => { settings.RotateRadarWithCamera = rotateRadar.Checked; Save(); };
         Full(rotateRadar);
-        Full(new Label { Text = "Edge markers: hold Alt to show target HP.", AutoSize = true, ForeColor = Fg });
 
         var range = Combo(OverlayWindow.Ranges.Select(r => $"{r} m"), Array.IndexOf(OverlayWindow.Ranges, settings.OverlayRangeM));
-        range.SelectedIndexChanged += (_, _) => { settings.OverlayRangeM = OverlayWindow.Ranges[range.SelectedIndex]; Save(); };
+        RangeChanged = value =>
+        {
+            range.SelectedIndex = Array.IndexOf(OverlayWindow.Ranges, value);
+            scene.Invalidate();
+        };
+        range.SelectedIndexChanged += (_, _) =>
+        {
+            if (range.SelectedIndex < 0 || settings.OverlayRangeM == OverlayWindow.Ranges[range.SelectedIndex]) return;
+            settings.OverlayRangeM = OverlayWindow.Ranges[range.SelectedIndex];
+            scene.Invalidate();
+            Save();
+        };
         Row("Zoom (or mouse wheel)", range);
 
         int[] scales = [75, 100, 125, 150, 175, 200, 225, 250];
@@ -431,11 +496,19 @@ internal sealed class SettingsForm : Form
             Full(Flow(resetArrow, calibrate));
         }
 
-        Section("Overlay", "Cube and target overlays");
-        var spawnGrid = Check("Ludra Bingo", settings.ShowSpawnGridOverlay);
-        spawnGrid.AccessibleDescription = "Shows the detected grid for 30 seconds. Drag the preview while settings are open.";
+        Section("PvE", "Ludra Bingo");
+        var spawnGrid = Check("Show Ludra Bingo overlay", settings.ShowSpawnGridOverlay);
+        spawnGrid.AccessibleDescription = "Shows the grid in Ludra for 30 seconds. Open settings in Ludra to move it.";
         spawnGrid.CheckedChanged += (_, _) => { settings.ShowSpawnGridOverlay = spawnGrid.Checked; Save(); };
         Full(spawnGrid);
+        var safeTile = Check("Highlight safe tile on the ground (experimental)", settings.ShowLudraSafeTile);
+        safeTile.AccessibleDescription = "Shows a green tile while the active Ludra Bingo floor is recognised in the game view.";
+        safeTile.CheckedChanged += (_, _) => { settings.ShowLudraSafeTile = safeTile.Checked; Save(); };
+        Full(safeTile);
+        Full(new Label { Text = "Shows the detected grid in Ludra for 30 seconds. Open Options in Ludra to move the grid.",
+            AutoSize = true, ForeColor = Muted, MaximumSize = new Size(480, 0) });
+
+        Section("PvE", "Hidden Cube");
         var cubeArrow = Check("Show 3D cube arrow", settings.ShowCubeArrow);
         cubeArrow.CheckedChanged += (_, _) => { settings.ShowCubeArrow = cubeArrow.Checked; Save(); };
         var resetCube = Btn("Reset cube arrow position");
@@ -445,6 +518,7 @@ internal sealed class SettingsForm : Form
         requireCubeKeys.CheckedChanged += (_, _) => { settings.RequireCubeKeys = requireCubeKeys.Checked; Save(); };
         Full(requireCubeKeys);
 
+        Section("PvP", "Target HP");
         var enemyStats = Check("Show Target HP", settings.TargetHpEnabled);
         TargetStatsChanged = enabled => enemyStats.Checked = enabled;
         enemyStats.CheckedChanged += (_, _) =>
@@ -553,11 +627,16 @@ internal sealed class SettingsForm : Form
         quit.FlatAppearance.BorderColor = Danger;
         quit.Click += (_, _) => { Close(); actions.Quit(); };
         var close = Btn("Close");
+        close.BackColor = Palette.Selected;
+        close.ForeColor = Accent;
+        close.FlatAppearance.BorderColor = Accent;
         close.Click += (_, _) => Close();
-        var bottom = Flow(quit, close);
-        bottom.Anchor = AnchorStyles.Right;
-        bottom.Margin = new Padding(0, 6, 4, 0);
-        shell.Controls.Add(bottom, 1, 2);
+        var bottom = Flow(close, quit);
+        bottom.Dock = DockStyle.Fill;
+        bottom.FlowDirection = FlowDirection.RightToLeft;
+        bottom.Padding = new Padding(0, 6, 0, 6);
+        bottom.Margin = Padding.Empty;
+        shell.Controls.Add(bottom, 0, 3);
         AcceptButton = close;
         CancelButton = close;
 
@@ -572,6 +651,8 @@ internal sealed class SettingsForm : Form
 
     internal Action<bool> PlayerListVisibilityChanged { get; }
     internal Action<bool> RankPopupChanged { get; }
+    internal Action<bool> BuffOverlayChanged { get; }
+    internal Action<int> RangeChanged { get; }
     internal Action<bool> TargetStatsChanged { get; }
     internal Action ShowUpdates { get; }
 
@@ -599,24 +680,19 @@ internal sealed class SettingsForm : Form
         t.Join();
     }
 
-    private static CheckBox Check(string text, bool value) =>
-        new() { Text = text, Checked = value, AutoSize = true, ForeColor = Fg, Margin = new Padding(0, 3, 0, 3) };
+    private static StudioToggle Check(string text, bool value) =>
+        new() { Text = text, Checked = value, AutoSize = true, ForeColor = Fg, BackColor = Surface, Margin = new Padding(0, 3, 0, 3) };
 
     private static Button Btn(string text)
     {
-        var b = new Button { Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Palette.Background, ForeColor = Fg, Padding = new Padding(6, 1, 6, 1) };
+        var b = new StudioButton { Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Palette.Background, ForeColor = Fg,
+            Padding = new Padding(9, 5, 9, 5) };
         b.FlatAppearance.BorderColor = Palette.Line;
         b.FlatAppearance.MouseOverBackColor = Palette.Selected;
         return b;
     }
 
-    private static ComboBox Combo(IEnumerable<string> items, int selected)
-    {
-        var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, BackColor = Field, ForeColor = Fg, FlatStyle = FlatStyle.Flat };
-        c.Items.AddRange(items.Cast<object>().ToArray());
-        c.SelectedIndex = Math.Max(0, selected);
-        return c;
-    }
+    private static StudioChoice Combo(IEnumerable<string> items, int selected) => new(items, selected);
 
     private static FlowLayoutPanel Flow(params Control[] controls)
     {

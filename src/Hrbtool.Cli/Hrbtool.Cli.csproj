@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Hrbtool</AssemblyName>
-    <Version>2.0.65</Version>
+    <Version>2.0.75</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>..\..\assets\hrbtool.ico</ApplicationIcon>
     <Product>Hrbtool</Product>
@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="OpenCvSharp4" Version="4.14.0.20261127" />
+    <PackageReference Include="OpenCvSharp4.runtime.win.slim" Version="4.14.0.20261127" />
     <ProjectReference Include="..\Hrbtool.Core\Hrbtool.Core.csproj" />
   </ItemGroup>
 
@@ -33,6 +35,8 @@
     <EmbeddedResource Include="RankIcons/*.png" LogicalName="rank-icons/%(Filename)%(Extension)" />
     <EmbeddedResource Include="SkillIcons/*.png" LogicalName="skill-icons/%(Filename)%(Extension)" />
     <EmbeddedResource Include="SkillIcons/skill-catalog.zip" LogicalName="skill-icons/skill-catalog.zip" />
+    <EmbeddedResource Include="LudraFloorReference.bin" LogicalName="ludra-floor-reference" />
+    <EmbeddedResource Include="OpenCV-LICENSE.txt" LogicalName="opencv-license" />
     <EmbeddedResource Include="AnnouncerSounds/*.wav" LogicalName="announcer-sounds/%(Filename)%(Extension)" />
     <EmbeddedResource Include="wwwroot\**" LogicalName="wwwroot/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\config\*.json" LogicalName="config/%(Filename)%(Extension)" />

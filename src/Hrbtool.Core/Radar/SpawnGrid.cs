@@ -3,11 +3,15 @@ using Hrbtool.Core.Protocol;
 
 namespace Hrbtool.Core.Radar;
 
-public sealed record SpawnGridView(long TimeMs, int MarkedRow, int MarkedColumn, int X, int Y);
+public sealed record SpawnGridView(long TimeMs, int MarkedRow, int MarkedColumn, int X, int Y)
+{
+    public (int Column, int Row) WorldCell() => ((X - SpawnGrid.MinX) / SpawnGrid.Step, (Y - SpawnGrid.MinY) / SpawnGrid.Step);
+}
 
 internal sealed class SpawnGrid
 {
-    private const int MinX = -1500, MinY = -21950, Step = 600, Height = 77106;
+    internal const int MinX = -1500, MinY = -21950, Step = 600;
+    private const int Height = 77106;
     private readonly Dictionary<int, uint> _cells = new();
     private long _time;
     public SpawnGridView? Current { get; private set; }

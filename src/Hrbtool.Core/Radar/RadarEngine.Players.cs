@@ -116,8 +116,9 @@ public sealed partial class RadarEngine
     {
         if (!PlayerMessages.TryParseIdentity(body, isSelf: true, out var identity)) return;
         var previousServer = _ownCombatServer;
-        _ownCombatServer = identity.ServerId ?? (_rankPointsCharacter == identity.Name ? _ownCombatServer : null);
-        if (_rankPointsCharacter is not null && !string.Equals(_rankPointsCharacter, identity.Name, StringComparison.Ordinal))
+        var sameName = string.Equals(_rankPointsCharacter, identity.Name, StringComparison.Ordinal);
+        _ownCombatServer = identity.ServerId ?? (sameName ? _ownCombatServer : null);
+        if (!sameName || previousServer is not null && previousServer != _ownCombatServer)
         {
             _rankPointsTotal = null;
             _rankPointsTime = 0;
@@ -139,6 +140,8 @@ public sealed partial class RadarEngine
 
     public event Action<long>? RankPointsEarned;
 
+    private RankPointCharacter? CurrentRankPointCharacter => _rankPointsCharacter is { } name ? new(name, _ownCombatServer) : null;
+
     private void RecordRankPoints(long timeMs, ReadOnlySpan<byte> body)
     {
         // Global capture: a zero-prefixed little-endian total updated alongside PvP kill credit.
@@ -149,7 +152,7 @@ public sealed partial class RadarEngine
         {
             var delta = total - previous;
             _rankPointGains.Enqueue((timeMs, delta));
-            if (_store is ICombatJournal journal) journal.SaveRankPointChange(timeMs, total, delta);
+            if (_store is ICombatJournal journal) journal.SaveRankPointChange(timeMs, total, delta, CurrentRankPointCharacter);
             if (delta > 0) RankPointsEarned?.Invoke(delta);
         }
         _rankPointsTotal = total;

@@ -40,7 +40,7 @@ jobs:
             throw 'The packaged executable reported the wrong version.'
           }
 
-          Compress-Archive -LiteralPath dist/Hrbtool.exe -DestinationPath dist/Hrbtool.zip
+          Compress-Archive -LiteralPath dist/Hrbtool.exe,src/Hrbtool.Cli/OpenCV-LICENSE.txt,NOTICE.md -DestinationPath dist/Hrbtool.zip
           $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path dist/Hrbtool.zip))
           try {
             $stream = $archive.GetEntry('Hrbtool.exe').Open()
@@ -54,6 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
+          $notes = if ((git cat-file -t $env:GITHUB_REF_NAME) -eq 'tag') { '--notes-from-tag' } else { '--generate-notes' }
           gh release create $env:GITHUB_REF_NAME dist/Hrbtool.exe dist/Hrbtool.zip `
-            --verify-tag --title "Hrbtool $env:GITHUB_REF_NAME" --generate-notes --latest
+            --verify-tag --title "Hrbtool $env:GITHUB_REF_NAME" $notes --latest
           exit $LASTEXITCODE

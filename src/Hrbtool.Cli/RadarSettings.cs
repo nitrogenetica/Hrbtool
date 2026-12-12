@@ -18,7 +18,6 @@ internal sealed class RadarSettings
     public string OwnFaction { get; set; } = "Asmodian";
     public int ArrowVerticalOffset { get; set; } = 80;
     public bool SortOfficerArrowsByDistance { get; set; }
-    public bool ExperimentalEdgeMarkers { get; set; }
     public bool RotateRadarWithCamera { get; set; }
     public bool ShowEnemies { get; set; } = true;
     public bool ShowPlayerList { get; set; } = true;
@@ -32,6 +31,7 @@ internal sealed class RadarSettings
     public int? OverlayY { get; set; }
     public bool ShowBuffOverlay { get; set; }
     public bool ShowSpawnGridOverlay { get; set; }
+    public bool ShowLudraSafeTile { get; set; }
     public int? SpawnGridOverlayX { get; set; }
     public int? SpawnGridOverlayY { get; set; }
     public int? BuffOverlayX { get; set; }
@@ -84,6 +84,19 @@ internal sealed class RadarSettings
     /// <summary>Sound when a new cube appears.</summary>
     public string? CubeSoundFile { get; set; }
     public string? XformSoundFile { get; set; }
+    public string? DefenseSoundFile { get; set; }
+    public string? ImmortalitySoundFile { get; set; }
+    public System.Collections.Concurrent.ConcurrentDictionary<string, string> KillstreakSoundFiles { get; set; } = new();
+
+    public string? GetKillstreakSound(string cue) =>
+        KillstreakSoundFiles?.TryGetValue(cue, out var path) == true ? path : null;
+
+    public void SetKillstreakSound(string cue, string? path)
+    {
+        KillstreakSoundFiles ??= new();
+        if (path is null) KillstreakSoundFiles.TryRemove(cue, out _);
+        else KillstreakSoundFiles[cue] = path;
+    }
     public bool XformSoundEnabled { get; set; } = true;
     public bool DefenseSoundEnabled { get; set; } = true;
     public bool ImmortalitySoundEnabled { get; set; } = true;

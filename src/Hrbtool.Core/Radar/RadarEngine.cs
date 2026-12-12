@@ -115,6 +115,15 @@ public sealed partial class RadarEngine
         lock (_gate) _cubeKeys.Clear();
     }
 
+    public void ResetStreamMapEvidence()
+    {
+        lock (_gate)
+        {
+            _pendingMapConfirmation = null;
+            _spawnGrid.Clear();
+        }
+    }
+
     public int CubeKeysRequired(uint template)
     {
         lock (_gate) return CubeKeyInventory.Required(TemplateFor(template)?.IsLarge == true);
@@ -130,6 +139,7 @@ public sealed partial class RadarEngine
     public long SelfFixMs { get; private set; }
     public RingEstimate? Ring { get; private set; }
     public int? MapId { get; private set; }
+    public long MapObservation { get; private set; }
 
     public (int MapId, int? OwnServer, PlayerFaction Faction, long? RankPointsTotal, string? RankPointsCharacter)? ReadZoneContext()
     {
@@ -146,10 +156,10 @@ public sealed partial class RadarEngine
             _ownCombatServer ??= ownServer;
             if (_detectedFaction == PlayerFaction.Unknown) _detectedFaction = faction;
             OnMap(mapId, timeMs);
+            _rankPointsCharacter ??= rankPointsCharacter;
             if (_rankPointsTotal is null && rankPointsTotal is >= 0)
             {
                 _rankPointsTotal = rankPointsTotal;
-                _rankPointsCharacter = rankPointsCharacter;
                 _rankPointsTime = timeMs;
             }
         }
@@ -524,12 +534,16 @@ public sealed partial class RadarEngine
         _pendingMapConfirmation = null;
         if (pending is { } map && timeMs - map.TimeMs is >= 0 and <= 1000 &&
             body.Length == 6 && body[4] == 0 && body[5] == 1 &&
-            Wire.U32(body, 0) == (uint)map.Id && MapId != map.Id)
-            OnMap(map.Id, timeMs);
+            Wire.U32(body, 0) == (uint)map.Id)
+        {
+            if (MapId == map.Id) MapObservation++;
+            else OnMap(map.Id, timeMs);
+        }
     }
 
     private void OnMap(int mapId, long t)
     {
+        MapObservation++;
         _spawnGrid.Clear();
         _pendingMapConfirmation = null;
         ClearPlayerContacts(); // even an in-map teleport invalidates moving contacts, unlike stationary cubes
@@ -720,6 +734,7 @@ public sealed partial class RadarEngine
                 OwnFaction = EffectiveOwnFaction.ToString(),
                 FactionSetting = _configuredFaction == PlayerFaction.Unknown ? "Auto" : _configuredFaction.ToString(),
                 RankPointsLast20Minutes = _rankPointGains.Sum(entry => entry.Gain),
+                Character = CurrentRankPointCharacter,
             };
         }
     }
@@ -790,5 +805,7 @@ public sealed record RadarSnapshot(long NowMs, uint? SelfId, int? MapId, string?
     public string OwnFaction { get; init; } = "Unknown";
     public string FactionSetting { get; init; } = "Auto";
     public long? RankPointsLast20Minutes { get; init; }
+    public RankPointCharacter? Character { get; init; }
+    public long? RankPointsToday { get; init; }
     public CombatTotals? TodayCombat { get; init; }
 }

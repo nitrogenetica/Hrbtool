@@ -18,6 +18,7 @@ public sealed record CombatOutcome(string Id, long TimeMs, bool Kill, string? Op
     int? MapId, double? X, double? Y, bool Approximate);
 public sealed record CombatBucket(string Period, long NetRp, long Kills, long Deaths);
 public sealed record CombatTotals(long NetRp, long Kills, long Deaths, long Assists);
+public readonly record struct RankPointCharacter(string Name, int? ServerId);
 public sealed record AbyssMatchup(int ServerId, long ObservedMs)
 {
     internal const int MapId = 20;
@@ -30,6 +31,8 @@ public interface ICombatJournal
     void SaveCombatOutcome(CombatOutcome outcome);
     void SaveCombatAssist(long timeMs, uint victim) { }
     void SaveRankPointChange(long timeMs, long total, long delta);
+    void SaveRankPointChange(long timeMs, long total, long delta, RankPointCharacter? character) =>
+        SaveRankPointChange(timeMs, total, delta);
     AbyssMatchup? LoadAbyssMatchup() => null;
     void SaveAbyssMatchup(AbyssMatchup matchup) { }
 }
@@ -39,7 +42,9 @@ public sealed partial class SqliteRadarStore
     private static readonly JsonSerializerOptions CombatJson = new(JsonSerializerDefaults.Web);
     private const string LegacyHealSkill = "CAST(json_extract(hit.value, '$.skillId') AS INTEGER) / 10000 IN (1710, 1712, 1729, 1812)";
 
-    private void CreateCombatTables() => Exec($"""
+    private void CreateCombatTables()
+    {
+        Exec($"""
         CREATE TABLE IF NOT EXISTS combat_fights (
           id TEXT PRIMARY KEY, started_ms INTEGER NOT NULL, ended_ms INTEGER NOT NULL,
           opponent TEXT NOT NULL, server_id INTEGER, detail TEXT NOT NULL);
@@ -73,6 +78,30 @@ public sealed partial class SqliteRadarStore
           SELECT fight.* FROM combat_fights AS fight
           WHERE NOT EXISTS (SELECT 1 FROM legacy_heal_fights AS heal WHERE heal.id = fight.id);
         """);
+        using var migration = _db.BeginTransaction();
+        using var cmd = _db.CreateCommand();
+        cmd.Transaction = migration;
+        cmd.CommandText = "SELECT name FROM pragma_table_info('rank_point_changes')";
+        var columns = new HashSet<string>();
+        using (var rows = cmd.ExecuteReader())
+            while (rows.Read()) columns.Add(rows.GetString(0));
+        if (!columns.Contains("character_name"))
+        {
+            cmd.CommandText = "ALTER TABLE rank_point_changes ADD COLUMN character_name TEXT";
+            cmd.ExecuteNonQuery();
+        }
+        if (!columns.Contains("character_server_id"))
+        {
+            cmd.CommandText = "ALTER TABLE rank_point_changes ADD COLUMN character_server_id INTEGER";
+            cmd.ExecuteNonQuery();
+        }
+        cmd.CommandText = """
+            CREATE INDEX IF NOT EXISTS rank_point_changes_by_character
+            ON rank_point_changes(character_name, character_server_id, time_ms)
+            """;
+        cmd.ExecuteNonQuery();
+        migration.Commit();
+    }
 
     public AbyssMatchup? LoadAbyssMatchup()
     {
@@ -184,9 +213,30 @@ public sealed partial class SqliteRadarStore
         return heals;
     }
 
-    public void SaveRankPointChange(long timeMs, long total, long delta) => WriteCombat("""
-        INSERT OR IGNORE INTO rank_point_changes VALUES ($session, $t, $total, $delta)
-        """, ("$session", _session), ("$t", timeMs), ("$total", total), ("$delta", delta));
+    public void SaveRankPointChange(long timeMs, long total, long delta) => SaveRankPointChange(timeMs, total, delta, null);
+
+    public void SaveRankPointChange(long timeMs, long total, long delta, RankPointCharacter? character) => WriteCombat("""
+        INSERT OR IGNORE INTO rank_point_changes (session, time_ms, total, delta, character_name, character_server_id)
+        VALUES ($session, $t, $total, $delta, $name, $server)
+        """, ("$session", _session), ("$t", timeMs), ("$total", total), ("$delta", delta),
+        ("$name", character?.Name), ("$server", character?.ServerId));
+
+    public long RankPointsBetween(RankPointCharacter character, long fromMs, long untilMs)
+    {
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = """
+                SELECT COALESCE(SUM(delta), 0) FROM rank_point_changes
+                WHERE character_name = $name AND character_server_id IS $server AND time_ms >= $from AND time_ms < $until
+                """;
+            cmd.Parameters.AddWithValue("$name", character.Name);
+            cmd.Parameters.AddWithValue("$server", (object?)character.ServerId ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$from", fromMs);
+            cmd.Parameters.AddWithValue("$until", untilMs);
+            return (long)cmd.ExecuteScalar()!;
+        }
+    }
 
     public void SaveCombatAssist(long timeMs, uint victim) => WriteCombat("""
         INSERT OR IGNORE INTO combat_assists VALUES ($session, $t, $victim)

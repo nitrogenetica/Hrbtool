@@ -76,7 +76,7 @@ internal sealed class SpawnGridOverlay : Form
             _hideAt = now + 30_000;
         }
         if (_moving) return;
-        if (!positioning && (!overGame || grid is null || now >= _hideAt))
+        if (!positioning && !overGame)
         {
             if (Visible) Hide();
             return;

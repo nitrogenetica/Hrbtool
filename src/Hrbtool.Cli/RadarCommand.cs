@@ -24,7 +24,10 @@ internal static class RadarCommand
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private const int AbyssMapId = 20;
-    private const long ResumeWindowMs = 120_000;
+    internal const int LudraMapId = 600082;
+    private const long ResumeWindowMs = 30 * 60_000;
+    private const long RankPointResumeWindowMs = 120_000;
+    private const long ZoneCheckpointIntervalMs = 30_000;
     private sealed record ZoneResume(string Flow, long LastFrameMs, int MapId, int? OwnServer, PlayerFaction Faction,
         long? RankPointsTotal = null, string? RankPointsCharacter = null)
     {
@@ -36,6 +39,14 @@ internal static class RadarCommand
     private static bool IsRiftMap(int mapId) => mapId is 1010 or 1110; // Verteron and Altgard
 
     internal static bool IsRadarMap(int mapId) => mapId is AbyssMapId or RadarEngine.CapturedArenaMapId || IsRiftMap(mapId);
+
+    internal static OverlayMapState OverlayMapFor(int mapId, bool replay) => mapId switch
+    {
+        LudraMapId or 600083 => OverlayMapState.Ludra,
+        _ when replay || IsRadarMap(mapId) => OverlayMapState.Allowed,
+        0 => OverlayMapState.Unknown,
+        _ => OverlayMapState.Blocked,
+    };
 
     /// <summary>Named event the live radar waits on; setting it closes the radar (see Program, "--quit").</summary>
     public const string QuitSignalName = @"Local\Aion2PvPRadar.Quit";
@@ -149,12 +160,30 @@ internal static class RadarCommand
         GameFlow? mapFlow = null;
         GameFlow? lastFlow = null;
         long lastLiveFrameMs = 0;
+        long lastZoneCheckpointMs = 0;
         var cubeAlertPending = 0;
         // Tap and recording changes share the session lock.
         JsonlWriter? networkDebug = null;
         LiveSniffer? sniffer = null;
         ProcessPacketCapture? networkPackets = null;
         uint? debugSelfId = null;
+        void SaveZoneContext()
+        {
+            if (replay is not null || mapFlow is null || !ReferenceEquals(mapFlow, lastFlow) ||
+                engine.ReadZoneContext() is not { } zone) return;
+            try
+            {
+                var context = new ZoneResume(mapFlow.Key.ToString(), lastLiveFrameMs, zone.MapId, zone.OwnServer,
+                    zone.Faction, zone.RankPointsTotal, zone.RankPointsCharacter);
+                var pending = zoneResumePath + ".tmp";
+                File.WriteAllText(pending, JsonSerializer.Serialize(context, Json));
+                File.Move(pending, zoneResumePath, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log($"Could not save zone context: {ex.Message}");
+            }
+        }
         void LogDebugSelf(JsonlWriter writer, long time, uint? selfId)
         {
             debugSelfId = selfId;
@@ -205,29 +234,43 @@ internal static class RadarCommand
         });
         session.Tap = (GameFlow f, in FrameMeta m, ReadOnlySpan<byte> body) =>
         {
-            if (lastFlow is null && zoneResume?.Matches(f) == true)
+            if (lastFlow is null && zoneResume is { } saved && saved.Matches(f))
             {
-                engine.RestoreZoneContext(zoneResume.MapId, zoneResume.OwnServer, zoneResume.Faction, f.TimeMs,
-                    zoneResume.RankPointsTotal, zoneResume.RankPointsCharacter);
+                var rankPoints = f.TimeMs - saved.LastFrameMs <= RankPointResumeWindowMs ? saved.RankPointsTotal : null;
+                engine.RestoreZoneContext(saved.MapId, saved.OwnServer, saved.Faction, f.TimeMs,
+                    rankPoints, saved.RankPointsCharacter);
                 mapFlow = f;
-                Log($"Resumed map {zoneResume.MapId} on the existing game stream");
+                Log($"Resumed map {saved.MapId} on the existing game stream");
             }
             if (lastFlow is not null && lastFlow != f)
             {
                 engine.ClearCubeKeyInventory();
+                engine.ResetStreamMapEvidence();
+                mapFlow = null;
                 Interlocked.Exchange(ref cubeAlertPending, 0);
             }
             lastFlow = f;
             lastLiveFrameMs = f.TimeMs;
-            var previousMap = engine.MapId;
+            var previousObservation = engine.MapObservation;
             engine.OnFrame(f.TimeMs, m.Opcode, body);
-            if (engine.MapId != previousMap) mapFlow = f;
-            var mapId = engine.MapId.GetValueOrDefault();
-            if (currentMapId != mapId)
+            if (engine.MapObservation != previousObservation) mapFlow = f;
+            var mapId = mapFlow == f ? engine.MapId.GetValueOrDefault() : 0;
+            var mapChanged = currentMapId != mapId;
+            if (mapChanged)
             {
                 Interlocked.Exchange(ref cubeAlertPending, 0);
                 Volatile.Write(ref currentMapId, mapId);
-                Log($"Map ID {mapId}: overlay {(MapAllowsRadar(mapId) ? "allowed" : "hidden by zone filter")}");
+                Log($"Map ID {mapId}: overlay {OverlayMapFor(mapId, replay is not null) switch
+                {
+                    OverlayMapState.Allowed => "allowed",
+                    OverlayMapState.Ludra => "allowed (Ludra)",
+                    _ => "hidden by zone filter",
+                }}");
+            }
+            if (replay is null && mapId > 0 && (mapChanged || f.TimeMs - lastZoneCheckpointMs >= ZoneCheckpointIntervalMs))
+            {
+                lastZoneCheckpointMs = f.TimeMs;
+                SaveZoneContext();
             }
             try
             {
@@ -288,7 +331,7 @@ internal static class RadarCommand
         }
         void PlayDefenseWarning()
         {
-            if (CubeSound.Play(null, settings.SoundVolumePct, Hrbtool.Core.Audio.WavVolume.DefenseParry) is { } note) Log(note);
+            if (CubeSound.Play(settings.DefenseSoundFile, settings.SoundVolumePct, Hrbtool.Core.Audio.WavVolume.DefenseParry) is { } note) Log(note);
         }
 
         var killstreak = new KillstreakAnnouncer();
@@ -300,7 +343,7 @@ internal static class RadarCommand
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     if (!stop.IsSet && settings.KillstreakSoundsEnabled &&
-                        KillstreakAnnouncer.Play(cue, settings.SoundVolumePct) is { } note)
+                        KillstreakAnnouncer.Play(cue, settings.SoundVolumePct, settings.GetKillstreakSound(cue)) is { } note)
                         Log(note);
                 });
             };
@@ -497,6 +540,10 @@ internal static class RadarCommand
         double maxSnapshotWork = 0;
         CombatTotals? todayCombat = null;
         DateTime combatDate = default;
+        RankPointCharacter? rpCharacter = null;
+        long? recentRp = null, todayRp = null;
+        long nextRpRefresh = 0;
+        DateTime rpDate = default;
         long nextCombatRefresh = 0;
         (uint? Target, TargetProtection? Protection) previousProtection = default;
         RadarSnapshot ReadOverlay()
@@ -512,7 +559,7 @@ internal static class RadarCommand
                 currentProtection.SelectedTargetProtection is not (null or TargetProtection.NezekansShield) &&
                 beep && replay is null && settings.ImmortalitySoundEnabled)
             {
-                if (CubeSound.Play(null, settings.SoundVolumePct, WavVolume.ImmortalityWarning) is { } note) Log(note);
+                if (CubeSound.Play(settings.ImmortalitySoundFile, settings.SoundVolumePct, WavVolume.ImmortalityWarning) is { } note) Log(note);
             }
             previousProtection = currentProtection;
             // MapLoad replaces the previous map ID, including when entering non-Rift maps.
@@ -524,7 +571,7 @@ internal static class RadarCommand
                     Players = snapshot.Players.Where(player => player.IsEnemy == true && player.RiftPvpCandidate).ToList()
                 };
             var now = Environment.TickCount64;
-            if ((settings.ShowRankPointsToday || settings.ShowCombatToday) && snapshot.NowMs > 0)
+            if (settings.ShowCombatToday && snapshot.NowMs > 0)
             {
                 var date = DateTimeOffset.FromUnixTimeMilliseconds(snapshot.NowMs).LocalDateTime.Date;
                 if (todayCombat is null || date != combatDate || now >= nextCombatRefresh)
@@ -536,6 +583,21 @@ internal static class RadarCommand
                     nextCombatRefresh = now + 1000;
                 }
                 snapshot = snapshot with { TodayCombat = todayCombat };
+            }
+            if ((settings.ShowRankPoints || settings.ShowRankPointsToday) && snapshot is { NowMs: > 0, Character: { } character })
+            {
+                var date = DateTimeOffset.FromUnixTimeMilliseconds(snapshot.NowMs).LocalDateTime.Date;
+                if (rpCharacter != character || rpDate != date || now >= nextRpRefresh)
+                {
+                    var from = new DateTimeOffset(date).ToUnixTimeMilliseconds();
+                    var until = new DateTimeOffset(date.AddDays(1)).ToUnixTimeMilliseconds();
+                    recentRp = store.RankPointsBetween(character, snapshot.NowMs - 20 * 60_000 + 1, snapshot.NowMs + 1);
+                    todayRp = store.RankPointsBetween(character, from, until);
+                    rpCharacter = character;
+                    rpDate = date;
+                    nextRpRefresh = now + 1000;
+                }
+                snapshot = snapshot with { RankPointsLast20Minutes = recentRp, RankPointsToday = todayRp };
             }
             var pendingCubeAlerts = Interlocked.Exchange(ref cubeAlertPending, 0);
             if (pendingCubeAlerts != 0 && settings.CubeSoundEnabled &&
@@ -575,12 +637,7 @@ internal static class RadarCommand
             }, updater, () => engine.Snapshot().FactionSetting, SetFaction, PlayCubeChime, PlayXformWarning,
                 PlayDefenseWarning, dir is null ? null : SetNetworkDebug,
                 () => session.Read(_ => networkDebug is not null));
-            OverlayMapState ReadOverlayMap()
-            {
-                var id = Volatile.Read(ref currentMapId);
-                return id == 0 && replay is null ? OverlayMapState.Unknown
-                    : MapAllowsRadar(id) ? OverlayMapState.Allowed : OverlayMapState.Blocked;
-            }
+            OverlayMapState ReadOverlayMap() => OverlayMapFor(Volatile.Read(ref currentMapId), replay is not null);
             overlay = OverlayWindow.Start(ReadOverlay, ReadOverlayMap, settings, actions, engine.ReadSpawnGrid);
             engine.RankPointsEarned += overlay.ShowRankGain;
             overlay.ShowTray();
@@ -664,20 +721,7 @@ internal static class RadarCommand
         {
             sniffer?.Stop();
             sniffer?.Dispose();
-            if (replay is null && mapFlow is not null && ReferenceEquals(mapFlow, lastFlow) &&
-                engine.ReadZoneContext() is { } zone)
-            {
-                try
-                {
-                    var context = new ZoneResume(mapFlow.Key.ToString(), lastLiveFrameMs, zone.MapId, zone.OwnServer,
-                        zone.Faction, zone.RankPointsTotal, zone.RankPointsCharacter);
-                    File.WriteAllText(zoneResumePath, JsonSerializer.Serialize(context, Json));
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    Log($"Could not save zone context: {ex.Message}");
-                }
-            }
+            SaveZoneContext();
             engine.FlushCombatJournal();
             SetNetworkDebug(false);
         });

@@ -9,7 +9,7 @@ using Hrbtool.Core.Update;
 
 namespace Hrbtool.Cli;
 
-internal enum OverlayMapState { Unknown, Allowed, Blocked }
+internal enum OverlayMapState { Unknown, Allowed, Ludra, Blocked }
 
 /// <summary>
 /// Small always-on-top mini radar over the game: north up, we in the middle, live cubes with distance and height, our
@@ -57,6 +57,7 @@ internal sealed class OverlayWindow : Form
     private readonly BuffOverlayWindow _buffOverlay;
     private readonly BuffOverlayWindow _controlOverlay;
     private readonly SpawnGridOverlay _spawnGridOverlay;
+    private readonly LudraFloorOverlay _ludraFloorOverlay = new();
     private readonly Func<SpawnGridView?> _readSpawnGrid;
     private bool _controlAllowed;
 
@@ -136,8 +137,8 @@ internal sealed class OverlayWindow : Form
             case WmNcHitTest:
                 var screen = new Point(unchecked((short)(long)m.LParam), unchecked((short)((long)m.LParam >> 16)));
                 var client = PointToClient(screen);
-                if (OverlayRenderer.SettingsRect(RenderScale, PlayerListVisible, FooterRows).Contains(client) ||
-                    OverlayRenderer.DashboardRect(RenderScale, PlayerListVisible, FooterRows).Contains(client) ||
+                if (OverlayRenderer.SettingsRect(RenderScale).Contains(client) ||
+                    OverlayRenderer.DashboardRect(RenderScale).Contains(client) ||
                     OverlayRenderer.RankPopupRect(RenderScale).Contains(client) || OverlayRenderer.TargetStatsRect(RenderScale).Contains(client) || OverlayRenderer.OfficersRect(RenderScale).Contains(client) ||
                     OverlayRenderer.PlayerListRect(RenderScale).Contains(client) || OverlayRenderer.BuffsRect(RenderScale).Contains(client) ||
                     (UpdateAvailable && OverlayRenderer.UpdateRect(RenderScale).Contains(client)))
@@ -168,8 +169,8 @@ internal sealed class OverlayWindow : Form
             OpenSettings(showUpdates: true);
             return;
         }
-        if (e.Button == MouseButtons.Left && OverlayRenderer.SettingsRect(RenderScale, PlayerListVisible, FooterRows).Contains(e.Location)) OpenSettings();
-        if (e.Button == MouseButtons.Left && OverlayRenderer.DashboardRect(RenderScale, PlayerListVisible, FooterRows).Contains(e.Location)) _actions.OpenWeb();
+        if (e.Button == MouseButtons.Left && OverlayRenderer.SettingsRect(RenderScale).Contains(e.Location)) OpenSettings();
+        if (e.Button == MouseButtons.Left && OverlayRenderer.DashboardRect(RenderScale).Contains(e.Location)) _actions.OpenWeb();
         if (e.Button == MouseButtons.Left && OverlayRenderer.RankPopupRect(RenderScale).Contains(e.Location))
         {
             _settings.ShowRankPointPopups = !_settings.ShowRankPointPopups;
@@ -204,6 +205,8 @@ internal sealed class OverlayWindow : Form
         {
             _settings.ShowBuffOverlay = !_settings.ShowBuffOverlay;
             _settings.Save();
+            if (_settingsForm is { IsDisposed: false })
+                _settingsForm.BuffOverlayChanged(_settings.ShowBuffOverlay);
             Redraw();
             RefreshBuffOverlay();
         }
@@ -225,6 +228,7 @@ internal sealed class OverlayWindow : Form
         if (_arrow.Visible) _arrow.ApplySettings();
         if (_cubeArrow.Visible) _cubeArrow.ApplySettings();
         if (_enemyStats.Visible) _enemyStats.ApplySettings();
+        if (IsHandleCreated) RefreshBuffOverlay();
         Redraw();
     }
 
@@ -324,6 +328,8 @@ internal sealed class OverlayWindow : Form
         i = Math.Clamp(i + (e.Delta > 0 ? -1 : 1), 0, Ranges.Length - 1); // wheel up = zoom in
         _settings.OverlayRangeM = Ranges[i];
         _settings.Save();
+        if (_settingsForm is { IsDisposed: false })
+            _settingsForm.RangeChanged(_settings.OverlayRangeM);
         Redraw();
     }
 
@@ -342,6 +348,8 @@ internal sealed class OverlayWindow : Form
         var i = Array.IndexOf(Ranges, _settings.OverlayRangeM);
         _settings.OverlayRangeM = Ranges[(i + 1) % Ranges.Length];
         _settings.Save();
+        if (_settingsForm is { IsDisposed: false })
+            _settingsForm.RangeChanged(_settings.OverlayRangeM);
         Redraw();
     });
 
@@ -360,6 +368,7 @@ internal sealed class OverlayWindow : Form
         _buffOverlay.Dispose();
         _controlOverlay.Dispose();
         _spawnGridOverlay.Dispose();
+        _ludraFloorOverlay.Dispose();
         Close();
         Application.ExitThread();
     });
@@ -380,7 +389,8 @@ internal sealed class OverlayWindow : Form
             overlayItem.Checked = _settings.OverlayVisible;
             overlayItem.ToolTipText = map switch
             {
-                OverlayMapState.Unknown => "Show or hide the overlay while the map is being identified.",
+                OverlayMapState.Unknown => "Waiting for map identification.",
+                OverlayMapState.Ludra => "Show or hide Ludra Bingo.",
                 OverlayMapState.Blocked => "The current map is outside the supported zones.",
                 _ => "Show or hide the overlay.",
             };
@@ -527,22 +537,31 @@ internal sealed class OverlayWindow : Form
         var map = _mapState();
         var notificationsEnabled = _settings.ShowRankPointPopups;
         var overGame = _settings.OverlayVisible && (_moving || WantedOverGame(now));
-        _spawnGridOverlay.RefreshGrid(_readSpawnGrid(), now, Bounds, _settings.ShowSpawnGridOverlay && overGame,
-            _settings.ShowSpawnGridOverlay && SettingsOpen);
-        _controlAllowed = overGame && _gamePids.Length > 0;
+        var ludra = map == OverlayMapState.Ludra;
+        var foregroundGame = ludra && GetWindowThreadProcessId(GetForegroundWindow(), out var gamePid) != 0 &&
+            _gamePids.Contains((int)gamePid);
+        var showInLudra = ludra && _settings.OverlayVisible && (foregroundGame || overGame);
+        var grid = ludra ? _readSpawnGrid() : null;
+        var bingoAllowed = ludra && _settings.ShowSpawnGridOverlay;
+        _spawnGridOverlay.RefreshGrid(bingoAllowed ? grid : null, now, Bounds, bingoAllowed && showInLudra,
+            bingoAllowed && SettingsOpen);
+        var gameInFront = _settings.ShowLudraSafeTile && grid is not null && overGame && !SettingsOpen && foregroundGame;
+        _ludraFloorOverlay.RefreshFloor(grid, gameInFront ? _heading.GameClientRect() : null, now);
+        var wanted = overGame && map == OverlayMapState.Allowed;
+        _controlAllowed = wanted && _gamePids.Length > 0;
         if (!_controlAllowed && _controlOverlay.Visible) _controlOverlay.Hide();
-        var visibleOverGame = overGame && (map != OverlayMapState.Blocked || notificationsEnabled);
-        var wanted = visibleOverGame && map != OverlayMapState.Blocked;
-        _combatPopup.RefreshMessages(SettingsOpen || visibleOverGame, SettingsOpen);
+        var positioning = SettingsOpen && (map == OverlayMapState.Allowed || _gamePids.Length == 0);
+        _combatPopup.RefreshMessages(positioning || wanted && notificationsEnabled, positioning);
 
-        var show = wanted && !_settings.ExperimentalEdgeMarkers;
+        var show = wanted || showInLudra;
         _heading.Active = wanted;
-        _arrow.Positioning = SettingsOpen && !_settings.ExperimentalEdgeMarkers;
+        _arrow.Positioning = positioning;
         _arrow.SetShown(_heading.Active || _arrow.Positioning);
-        _cubeArrow.Positioning = SettingsOpen && _settings.ShowCubeArrow;
-        _cubeArrow.SetShown(_settings.ShowCubeArrow && (wanted || SettingsOpen));
-        _enemyStats.Positioning = SettingsOpen && _settings.TargetHpEnabled;
-        _enemyStats.SetShown(_settings.TargetHpEnabled && (SettingsOpen || wanted || (_settings.ShowEnemyStats && overGame)));
+        _cubeArrow.Positioning = positioning && _settings.ShowCubeArrow;
+        _cubeArrow.SetShown(_settings.ShowCubeArrow && (wanted || positioning));
+        _enemyStats.Positioning = positioning && _settings.TargetHpEnabled;
+        _enemyStats.SetShown(_settings.TargetHpEnabled && (positioning || wanted ||
+            (_settings.ShowEnemyStats && overGame && map != OverlayMapState.Unknown)));
         if (show == Visible)
         {
             if (_gamePids.Length == 0 && _buffOverlay.Visible) _buffOverlay.Hide();
@@ -661,25 +680,25 @@ internal sealed class OverlayWindow : Form
 
 internal static class Palette
 {
-    public static readonly Color Background = Color.FromArgb(25, 26, 26);
-    public static readonly Color Panel = Color.FromArgb(17, 18, 18);
-    public static readonly Color Field = Color.FromArgb(29, 32, 30);
-    public static readonly Color Selected = Color.FromArgb(44, 51, 47);
+    public static readonly Color Background = Color.FromArgb(19, 30, 43);
+    public static readonly Color Panel = Color.FromArgb(12, 21, 33);
+    public static readonly Color Field = Color.FromArgb(20, 42, 52);
+    public static readonly Color Selected = Color.FromArgb(24, 65, 63);
     public static readonly Color Text = Color.FromArgb(220, 225, 222);
     public static readonly Color Muted = Color.FromArgb(165, 174, 169);
-    public static readonly Color Line = Color.FromArgb(69, 76, 72);
+    public static readonly Color Line = Color.FromArgb(69, 100, 115);
     public static readonly Color Visible = Color.FromArgb(61, 220, 132);
     public static readonly Color OutOfView = Color.FromArgb(242, 179, 61);
     public static readonly Color Opening = Color.FromArgb(255, 225, 77);
-    public static readonly Color Me = Color.FromArgb(185, 201, 193);
+    public static readonly Color Me = Color.FromArgb(110, 231, 199);
     public static readonly Color Warn = Color.FromArgb(255, 107, 91);
 }
 
 /// <summary>Draws the mini radar; also used to render a PNG for checking the layout.</summary>
 internal static class OverlayRenderer
 {
-    internal static Color PanelFill => Color.FromArgb(139, Palette.Panel);
-    internal static Color PanelBorder => Color.FromArgb(94, Palette.Line);
+    internal static Color PanelFill => Color.FromArgb(205, Palette.Panel);
+    internal static Color PanelBorder => Color.FromArgb(158, Palette.Line);
     internal static void DrawPanel(Graphics g, float width, float height)
     {
         using var panel = new GraphicsPath();
@@ -690,8 +709,8 @@ internal static class OverlayRenderer
         g.DrawPath(border, panel);
     }
 
-    private const float ToolbarWidth = 77;
-    private const float Side = 310, Header = 56, Margin = 14, EnemyFooter = 224, RankPointsFooter = 28;
+    private const float ToolbarTop = 55;
+    private const float Side = 310, Header = 105, Margin = 14, EnemyFooter = 224, RankPointsFooter = 28;
 
 
     private static float RankPointsTop(bool showEnemies) => Side + Header + (showEnemies ? EnemyFooter : 0);
@@ -702,89 +721,47 @@ internal static class OverlayRenderer
         RankPointsTop(showEnemies) + footerRows * RankPointsFooter;
 
     public static Size Measure(float scale, bool showEnemies = true, int footerRows = 1) =>
-        new((int)((Side + ToolbarWidth) * scale), (int)(PanelHeight(showEnemies, footerRows) * scale));
+        new((int)(Side * scale), (int)(PanelHeight(showEnemies, footerRows) * scale));
 
-    private static RectangleF SettingsButton(bool showEnemies, int footerRows) =>
-        new(2, PanelHeight(showEnemies, footerRows) - 55, 68, 54);
-    public static Rectangle SettingsRect(float scale, bool showEnemies, int footerRows) =>
-        ScaleButton(SettingsButton(showEnemies, footerRows), scale);
-
-    private static RectangleF DashboardButton(bool showEnemies, int footerRows)
-    {
-        var box = SettingsButton(showEnemies, footerRows);
-        box.Offset(0, -60);
-        return box;
-    }
-
-    public static Rectangle DashboardRect(float scale, bool showEnemies, int footerRows) =>
-        ScaleButton(DashboardButton(showEnemies, footerRows), scale);
-
-    private static RectangleF OfficersButton => new(2, 1, 68, 48);
-    private static RectangleF PlayerListButton => new(2, 51, 68, 48);
-
-    private static RectangleF RankPopupButton => new(2, 101, 68, 48);
-    private static RectangleF TargetStatsButton => new(2, 151, 68, 48);
-    private static RectangleF BuffsButton => new(2, 201, 68, 48);
+    private static RectangleF ToolbarButton(int index) => new(5 + index * 43, ToolbarTop, 42, 42);
+    private static RectangleF OfficersButton => ToolbarButton(0);
+    private static RectangleF PlayerListButton => ToolbarButton(1);
+    private static RectangleF RankPopupButton => ToolbarButton(2);
+    private static RectangleF TargetStatsButton => ToolbarButton(3);
+    private static RectangleF BuffsButton => ToolbarButton(4);
+    private static RectangleF DashboardButton => ToolbarButton(5);
+    private static RectangleF SettingsButton => ToolbarButton(6);
     private static RectangleF UpdateButton => new(Side - 133, 27, 120, 22);
 
-    public static Rectangle UpdateRect(float scale)
-    {
-        var box = UpdateButton;
-        box.Offset(ToolbarWidth, 0);
-        return ScaleButton(box, scale);
-    }
-
+    public static Rectangle UpdateRect(float scale) => ScaleButton(UpdateButton, scale);
     public static Rectangle BuffsRect(float scale) => ScaleButton(BuffsButton, scale);
     public static Rectangle RankPopupRect(float scale) => ScaleButton(RankPopupButton, scale);
     public static Rectangle TargetStatsRect(float scale) => ScaleButton(TargetStatsButton, scale);
     public static Rectangle OfficersRect(float scale) => ScaleButton(OfficersButton, scale);
     public static Rectangle PlayerListRect(float scale) => ScaleButton(PlayerListButton, scale);
+    public static Rectangle DashboardRect(float scale) => ScaleButton(DashboardButton, scale);
+    public static Rectangle SettingsRect(float scale) => ScaleButton(SettingsButton, scale);
 
     private static Rectangle ScaleButton(RectangleF box, float scale) =>
         Rectangle.Round(new RectangleF(box.X * scale, box.Y * scale, box.Width * scale, box.Height * scale));
 
-    internal static void DrawBrand(Graphics g, string title)
+    private static void DrawToolbarButton(Graphics g, RectangleF box, string label, string icon, Font font, bool? active = null)
     {
-        using var tiny = new Font("Segoe UI", 7f);
-        using var brand = new Font("Segoe UI Semibold", 11f);
-        var version = typeof(OverlayRenderer).Assembly.GetName().Version?.ToString(3);
-        Text(g, $"HRBTOOL  v{version}", tiny, Palette.Muted, 13, 5);
-        Text(g, title, brand, Palette.Text, 12, 21);
-    }
-
-    private static void DrawToggle(Graphics g, RectangleF box, string label, bool active, Font font, string? icon = null)
-    {
-        var color = active ? Palette.Me : Palette.Muted;
-        using var fill = new SolidBrush(active ? Palette.Selected : Palette.Background);
-        using var pen = new Pen(color, 1.5f);
-        g.FillRectangle(fill, box);
-        g.DrawRectangle(pen, box.X, box.Y, box.Width, box.Height);
-        var x = box.X + box.Width / 2;
-        var y = box.Y + 12;
-        if (icon is not null)
+        using var shape = new GraphicsPath();
+        shape.AddRoundedRectangle(box, new SizeF(7, 7));
+        using var fill = new SolidBrush(active == true ? Palette.Selected : Palette.Background);
+        using var border = new Pen(active == true ? Palette.Me : PanelBorder);
+        using var glyph = new Font("Segoe UI Symbol", 16f, GraphicsUnit.Pixel);
+        var foreground = active == true ? Palette.Me : Palette.Text;
+        g.FillPath(fill, shape);
+        g.DrawPath(border, shape);
+        ToolbarText(g, box, icon, glyph, foreground, 2, 22);
+        ToolbarText(g, box, label, font, foreground, 24, 11);
+        if (active.HasValue)
         {
-            using var glyph = new Font("Segoe UI Symbol", 14f, GraphicsUnit.Pixel);
-            ToolbarText(g, box, icon, glyph, color, 3, 17);
+            using var state = new SolidBrush(active.Value ? Palette.Me : Palette.Line);
+            g.FillEllipse(state, box.Right - 9, box.Top + 5, 4, 4);
         }
-        else
-        {
-            g.DrawPolygon(pen, [new PointF(x - 8, y - 7), new PointF(x + 8, y - 7),
-                new PointF(x + 6, y + 3), new PointF(x, y + 8), new PointF(x - 6, y + 3)]);
-            g.DrawLines(pen, [new PointF(x - 4, y - 1), new PointF(x, y - 4), new PointF(x + 4, y - 1)]);
-        }
-        ToolbarText(g, box, label, font, Palette.Text, 21, 12);
-        ToolbarText(g, box, active ? "ON" : "OFF", font, color, 33, 12);
-    }
-
-    private static void DrawToolbarButton(Graphics g, RectangleF box, string label, string icon, Font font)
-    {
-        using var fill = new SolidBrush(Palette.Background);
-        using var border = new Pen(Palette.Muted, 1.5f);
-        using var glyph = new Font("Segoe UI Symbol", 17f, GraphicsUnit.Pixel);
-        g.FillRectangle(fill, box);
-        g.DrawRectangle(border, box.X, box.Y, box.Width, box.Height);
-        ToolbarText(g, box, icon, glyph, Palette.Text, 4, box.Height - 23);
-        ToolbarText(g, box, label, font, Palette.Text, box.Height - 17, 13);
     }
 
     private static void ToolbarText(Graphics g, RectangleF box, string text, Font font, Color color, float top, float height)
@@ -818,19 +795,30 @@ internal static class OverlayRenderer
         using var toolbarFont = new Font("Segoe UI", 10f, GraphicsUnit.Pixel);
         using var rankFont = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
 
-        DrawToggle(g, OfficersButton, "Officer+", onlyOfficers, toolbarFont);
-        DrawToggle(g, RankPopupButton, "RP Popup", showRankPopups, toolbarFont, "↑");
-        DrawToggle(g, TargetStatsButton, "Target HP", showTargetStats, toolbarFont, "♥");
-        DrawToggle(g, BuffsButton, "Buffs", showBuffs, toolbarFont, "↑");
-        DrawToolbarButton(g, PlayerListButton, showPlayerList ? "List ON" : "List OFF", "☰", toolbarFont);
-        DrawToolbarButton(g, DashboardButton(playerListVisible, footerRows), "Dashboard", "◫", toolbarFont);
-        DrawToolbarButton(g, SettingsButton(playerListVisible, footerRows), "Options", "⚙", toolbarFont);
-        g.TranslateTransform(ToolbarWidth, 0);
         var panelHeight = PanelHeight(playerListVisible, footerRows);
         DrawPanel(g, Side, panelHeight);
         using var border = new Pen(PanelBorder);
-        g.DrawLine(border, 10, Header - 1, Side - 10, Header - 1);
-        DrawBrand(g, "PvP radar");
+        g.DrawLine(border, 10, Header - 3, Side - 10, Header - 3);
+        DrawToolbarButton(g, OfficersButton, "Officer+", "◇", toolbarFont, onlyOfficers);
+        DrawToolbarButton(g, PlayerListButton, "List", "☰", toolbarFont, showPlayerList);
+        DrawToolbarButton(g, RankPopupButton, "RP", "↑", toolbarFont, showRankPopups);
+        DrawToolbarButton(g, TargetStatsButton, "HP", "♥", toolbarFont, showTargetStats);
+        DrawToolbarButton(g, BuffsButton, "Buffs", "◆", toolbarFont, showBuffs);
+        DrawToolbarButton(g, DashboardButton, "Journal", "◫", toolbarFont);
+        DrawToolbarButton(g, SettingsButton, "Studio", "⚙", toolbarFont);
+        using var brand = new Font("Segoe UI Semibold", 11f);
+        Text(g, "Hrbtool", brand, Palette.Text, 12, 10);
+        if (s?.Character is { } character)
+        {
+            var statusWidth = updateAvailable ? UpdateButton.Width + 22 : 143;
+            using var nameStyle = new StringFormat
+            {
+                Trimming = StringTrimming.EllipsisCharacter,
+                FormatFlags = StringFormatFlags.NoWrap
+            };
+            using var nameColor = new SolidBrush(Palette.Me);
+            g.DrawString(character.Name, label, nameColor, new RectangleF(12, 32, Side - statusWidth - 12, 19), nameStyle);
+        }
         Text(g, $"{rangeM} m", small, Palette.Text, Side - 13, 9, right: true);
         if (updateAvailable)
         {
@@ -863,8 +851,8 @@ internal static class OverlayRenderer
             var color = gain is > 0 ? Palette.Visible : gain is < 0 ? Palette.Warn : Palette.Text;
             FooterRow(title, value, color);
         }
-        if (showRankPoints) RankPointsRow("RP · last 20 min", s?.RankPointsLast20Minutes ?? 0);
-        if (showRankPointsToday) RankPointsRow("RP · today", s?.TodayCombat?.NetRp);
+        if (showRankPoints) RankPointsRow("RP · last 20 min", s?.Character is not null ? s.RankPointsLast20Minutes : null);
+        if (showRankPointsToday) RankPointsRow("RP · today", s?.RankPointsToday);
         if (showCombatToday)
         {
             using var compact = new Font("Segoe UI", 7f, FontStyle.Bold, GraphicsUnit.Point);
@@ -872,7 +860,7 @@ internal static class OverlayRenderer
                 ? $"{today.Kills:N0} / {today.Deaths:N0} / {today.Assists:N0}" : "—", Palette.Text, compact);
         }
         var me = Me(s);
-        if (s is not null)
+        if (s is not null && !updateAvailable)
         {
             var (posText, posColor) = me switch
             {
@@ -897,17 +885,19 @@ internal static class OverlayRenderer
         var cos = Math.Cos(yaw);
 
         // rings, cross, north
-        using (var field = new SolidBrush(Color.FromArgb(155, Palette.Field)))
+        using (var field = new LinearGradientBrush(new RectangleF(cx - r, cy - r, 2 * r, 2 * r),
+            Color.FromArgb(225, Palette.Field), Color.FromArgb(220, Palette.Panel), LinearGradientMode.Vertical))
             g.FillEllipse(field, cx - r, cy - r, 2 * r, 2 * r);
         if (cameraYaw is { } heading)
             DrawViewCone(g, cx, cy, r, heading - (radarYaw ?? 0));
         using (var ring = new Pen(Palette.Line, 1))
         {
-            g.DrawEllipse(ring, cx - r, cy - r, 2 * r, 2 * r);
             g.DrawEllipse(ring, cx - r / 2, cy - r / 2, r, r);
             g.DrawLine(ring, cx - r, cy, cx + r, cy);
             g.DrawLine(ring, cx, cy - r, cx, cy + r);
         }
+        using (var rim = new Pen(Color.FromArgb(180, Palette.Me), 1.5f))
+            g.DrawEllipse(rim, cx - r, cy - r, 2 * r, 2 * r);
         Text(g, $"{rangeM / 2} m", tiny, Palette.Muted, cx + 3, cy - r / 2 - 12);
         if (radarYaw is null)
             Text(g, "N", small, Palette.Text, cx - 4, cy - r - 13);
@@ -917,8 +907,7 @@ internal static class OverlayRenderer
         if (s is null || me is null)
         {
             if (playerListVisible) EnemyList(g, s, small, tiny, onlyOfficers, pulse);
-            Text(g, s is null ? "Waiting for data …" : "Your position is unknown", label, Palette.Muted, cx, cy + r / 2, center: true);
-            if (s is not null) Text(g, "(Try casting a buff)", tiny, Palette.Muted, cx, cy + r / 2 + 16, center: true);
+            Text(g, s is null ? "Waiting for data …" : "position unknown, teleport", label, Palette.Muted, cx, cy + r / 2, center: true);
             return;
         }
 

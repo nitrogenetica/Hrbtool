@@ -24,20 +24,22 @@ internal sealed class BuffOverlayWindow : Form
         [PlayerEffectKind.BarrierSpell] = ArrowRenderer.SkillIcon("barrier-spell"),
         [PlayerEffectKind.NezekansShield] = ArrowRenderer.SkillIcon("nezekans-shield")
     };
-    private static readonly Dictionary<uint, Lazy<Bitmap>> ConsumableIcons = new()
+    private static readonly Dictionary<uint, Lazy<Bitmap>> EffectIcons = new()
     {
+        [3015] = ArrowRenderer.SkillIcon("effect-3015"), // Dodge (verified source skill 17000100)
         [20100] = ArrowRenderer.SkillIcon("effect-20100"), // Abyss Tier Rewards
         [20111011] = ArrowRenderer.SkillIcon("effect-20111011"), // Life Potion
         [20112011] = ArrowRenderer.SkillIcon("effect-20112011"), // Mana Potion
         [21634091] = ArrowRenderer.SkillIcon("effect-21634091"), // Dark Dragon's Seafood Pasta
         [22101031] = ArrowRenderer.SkillIcon("effect-22101031"), // Speed Scroll
-        [22101041] = ArrowRenderer.SkillIcon("effect-22101031"), // Speed Scroll variant
-        [22101051] = ArrowRenderer.SkillIcon("effect-22101061"), // Courage Scroll
+        [22101041] = ArrowRenderer.SkillIcon("effect-22101041"), // Superior Speed Scroll
+        [22101051] = ArrowRenderer.SkillIcon("effect-22101051"), // Courage Scroll
         [22101061] = ArrowRenderer.SkillIcon("effect-22101061"), // Superior Courage Scroll
         [22104011] = ArrowRenderer.SkillIcon("effect-22104011"), // Battle Enhance Scroll
-        [22104021] = ArrowRenderer.SkillIcon("effect-22104031"), // Benediction Scroll
+        [22104021] = ArrowRenderer.SkillIcon("effect-22104021"), // Benediction Scroll
         [22104031] = ArrowRenderer.SkillIcon("effect-22104031"), // Superior Benediction Scroll
-        [22121011] = ArrowRenderer.SkillIcon("effect-22121011")  // Status Effect Resist Scroll
+        [22121011] = ArrowRenderer.SkillIcon("effect-22121011"), // Status Effect Resist Scroll
+        [23101011] = ArrowRenderer.SkillIcon("effect-23101011")  // Seed of Detection
     };
     private static readonly Dictionary<string, Lazy<Bitmap>> ControlIcons = new()
     {
@@ -199,10 +201,11 @@ internal sealed class BuffOverlayWindow : Form
                 DrawTransformIcon(g, x, y);
                 g.DrawString("XFORM", labelFont, Brushes.White, new RectangleF(x, y + 31, TileSize, 12), centered);
             }
-            else if (ConsumableIcons.TryGetValue(id, out var icon) ||
+            else if (EffectIcons.TryGetValue(id, out var icon) ||
                 kind is { } known && Icons.TryGetValue(known, out icon))
                 g.DrawImage(icon.Value, x, y, TileSize, TileSize);
-            else if ((FindClassSkillIcon(skillId) ?? FindClassSkillIcon(id / 10)) is { } skillIcon)
+            // The Templar Defiance specialization uses a short source skill ID (1226212).
+            else if ((FindClassSkillIcon(skillId == 1226212 ? 12260000 : skillId) ?? FindClassSkillIcon(id / 10)) is { } skillIcon)
                 g.DrawImage(skillIcon, x, y, TileSize, TileSize);
             else
             {

@@ -171,7 +171,6 @@ internal sealed class ArrowWindow : Form
         var scale = RenderScale;
         var size = _kind != IndicatorKind.Officers ? LiveSize
             : _positioning ? ArrowRenderer.MeasurePreview(scale)
-            : _settings.ExperimentalEdgeMarkers ? new Size((int)(220 * scale), (int)(104 * scale))
             : ArrowRenderer.MeasureTargets(scale);
         if (ClientSize != size) ClientSize = size;
         using var bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
@@ -181,7 +180,6 @@ internal sealed class ArrowWindow : Form
             else if (_kind == IndicatorKind.Enemy)
                 ArrowRenderer.RenderEnemy(g, scale, _snapshot(), _positioning, _settings.ShowEnemyStats);
             else if (_positioning) ArrowRenderer.RenderPreview(g, scale);
-            else if (_settings.ExperimentalEdgeMarkers) DrawEdgeMarker(g, size, _snapshot(), _heading.Current?.YawDeg);
             else ArrowRenderer.RenderOfficers(g, scale, _snapshot(), _heading.Current?.YawDeg,
                 _settings.SortOfficerArrowsByDistance);
         }
@@ -202,65 +200,6 @@ internal sealed class ArrowWindow : Form
             DeleteObject(hbitmap);
         }
     }
-
-    private void DrawEdgeMarker(Graphics g, Size size, RadarSnapshot? snapshot, double? yaw)
-    {
-        if (snapshot is null || yaw is not { } heading || _heading.GameClientRect() is not { } area) return;
-        var contacts = snapshot.Players.Where(p => p.IsEnemy == true &&
-                (p.IsXform || PvpRanks.IsOfficer(p.RankCode)) &&
-                OverlayRenderer.HasRecentPosition(p) && p.Bearing.HasValue && p.DistanceM.HasValue)
-            .OrderByDescending(p => p.IsXform).ThenBy(p => p.RankCode ?? uint.MaxValue).ThenBy(p => p.DistanceM).ToArray();
-        if (contacts.Length == 0) return;
-
-        var target = contacts[0];
-        var bearing = target.Bearing!.Value;
-        var angle = SignedDifference(bearing, heading);
-        var radians = angle * Math.PI / 180;
-        var x = Math.Sin(radians);
-        var y = -Math.Cos(radians);
-        var halfWidth = Math.Max(0, (area.Width - size.Width) / 2 - 12);
-        var halfHeight = Math.Max(0, (area.Height - size.Height) / 2 - 12);
-        var reach = Math.Min(halfWidth / Math.Max(Math.Abs(x), 0.0001), halfHeight / Math.Max(Math.Abs(y), 0.0001));
-        Location = new Point(area.Left + (area.Width - size.Width) / 2 + (int)(x * reach),
-            area.Top + (area.Height - size.Height) / 2 + (int)(y * reach));
-
-        var scale = RenderScale;
-        var color = PlayerColors.For(target, PlayerColors.Pulse(Environment.TickCount64), Palette.Text);
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        var state = g.Save();
-        g.TranslateTransform(size.Width / 2f, 18 * scale);
-        g.ScaleTransform(scale, scale);
-        g.RotateTransform((float)angle);
-        PointF[] chevron = [new(-11, 7), new(0, -9), new(11, 7)];
-        using var outline = new Pen(Color.Black, 6);
-        using var stroke = new Pen(color, 3);
-        g.DrawLines(outline, chevron);
-        g.DrawLines(stroke, chevron);
-        g.Restore(state);
-
-        var nearby = contacts.Skip(1).Count(p => Math.Abs(SignedDifference(p.Bearing!.Value, bearing)) <= 22.5);
-        var distance = $"{(target.DistanceEstimated ? "~" : "")}{target.DistanceM:0} m";
-        using var font = new Font("Segoe UI", 9 * scale, FontStyle.Bold);
-        using var format = new StringFormat { Alignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
-        using var ink = new SolidBrush(color);
-        using var shadow = new SolidBrush(Color.Black);
-        void Caption(string text, float row)
-        {
-            var bounds = new RectangleF(4, row * scale, size.Width - 8, 20 * scale);
-            g.DrawString(text, font, shadow, new RectangleF(bounds.X + 1, bounds.Y + 1, bounds.Width, bounds.Height), format);
-            g.DrawString(text, font, ink, bounds, format);
-        }
-        var rank = target.RankName ?? PvpRanks.Name(target.RankCode) ?? "Rank unknown";
-        Caption(nearby == 0 ? distance : $"{distance}  +{nearby}", 31);
-        Caption(target.Name, 51);
-        if (target.IsInHide)
-            OverlayRenderer.DrawHideIcon(g, 5 * scale, 51 * scale, 14 * scale);
-        var hp = target.Hp is { } value ? $"{value:N0} HP" : "HP unknown";
-        Caption((ModifierKeys & Keys.Alt) != 0 ? $"{rank} · {hp}" : rank, 71);
-    }
-
-    /// <summary>a − b in −180…180°.</summary>
-    private static double SignedDifference(double a, double b) => ((a - b) % 360 + 540) % 360 - 180;
 
     private static bool OnSomeScreen(Point p) => Screen.AllScreens.Any(s => s.Bounds.Contains(p));
 
